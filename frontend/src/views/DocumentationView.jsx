@@ -99,7 +99,7 @@ export function DocumentationView({ onBack, roleLabel }) {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <InfoCard title="Data-At-Rest Cipher" value="AES-256-GCM AEAD" desc="Random 12-byte IV & 16-byte auth tag per key vault entry." />
-                <InfoCard title="Human Credentialing" value="Argon2id + 6-Digit MFA" desc="NIST SP 800-63B compliant brute-force resistant hashing." />
+                <InfoCard title="Human Credentialing" value="Argon2id + 6-Digit MFA" desc="Memory-hard hashing that resists brute-force attacks." />
                 <InfoCard title="Machine Attestation" value="Zero-Allocation Rust FFI" desc="Native memory wiping using the zeroize crate before GC." />
                 <InfoCard title="Audit Chain" value="HMAC-SHA256 WORM" desc="Cryptographic hash linked ledger with forensic PDF evidence." />
               </div>
