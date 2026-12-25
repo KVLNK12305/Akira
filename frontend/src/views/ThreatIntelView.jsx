@@ -542,7 +542,7 @@ export function ThreatIntelView({ notify }) {
               </div>
               <div className="text-[11px] text-emerald-400/90 flex items-center gap-1.5">
                 <CheckCircle2 size={12} />
-                <span>eBPF kernel attestation active</span>
+                <span>Rust credential attestation active</span>
               </div>
             </div>
 
@@ -1079,7 +1079,7 @@ export function ThreatIntelView({ notify }) {
                 </div>
                 <div className="flex items-start gap-2">
                   <span className="text-slate-500 shrink-0">[+34ms]</span>
-                  <span>eBPF kernel attestation verified machine signature.</span>
+                  <span>Rust attestation verified machine credential.</span>
                 </div>
                 <div className="flex items-start gap-2">
                   <span className="text-slate-500 shrink-0">[+45ms]</span>

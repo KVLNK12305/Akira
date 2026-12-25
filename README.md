@@ -1,14 +1,13 @@
 # AKIRA | Secure Non-Human Identity Gateway & AI-Powered Risk Sentinel
 
-![Status](https://img.shields.io/badge/Status-Production_Ready-success?style=for-the-badge)
-![Security](https://img.shields.io/badge/Security-NIST_800--63--2_Compliant-blue?style=for-the-badge)
+![Status](https://img.shields.io/badge/Status-Academic_Prototype-blue?style=for-the-badge)
 ![AI Risk](https://img.shields.io/badge/AI_Risk-Automated_Containment-red?style=for-the-badge)
 ![Payment Infra](https://img.shields.io/badge/Domain-Payment_Infrastructure-emerald?style=for-the-badge)
 ![Tech](https://img.shields.io/badge/Stack-Bun_•_React_•_Rust_•_Tailwind_v4_•_MongoDB-black?style=for-the-badge)
 
 > **"Identity is not just for humans — and neither is threat detection."**
 > 
-> AKIRA is an enterprise cryptographic Non-Human Identity (NHI) Gateway and real-time AI Threat Sentinel built for the Machine-to-Machine (M2M) economy, autonomous AI agents, and payment infrastructure. It combines encrypted credential lifecycle management with real-time heuristic anomaly detection, memory-safe kernel attestation, and millisecond automated containment.
+> AKIRA is a cryptographic Non-Human Identity (NHI) Gateway and real-time AI Threat Sentinel built for the Machine-to-Machine (M2M) economy, autonomous AI agents, and payment infrastructure. It combines encrypted credential lifecycle management with real-time heuristic anomaly detection, Rust-based credential attestation, and millisecond automated containment.
 
 ---
 
@@ -30,7 +29,6 @@ AKIRA strictly separates human administrative governance, high-entropy machine w
 ```
 
 ### 1. The Control Plane (Human Identity & Governance)
-* **Standard:** NIST SP 800-63-2 E-Authentication compliant.
 * **Credential Hashing:** **Argon2id** password hashing with cryptographically secure salts.
 * **Multi-Factor Authentication (MFA):** 6-digit email OTP session validation with brute-force rate-limiting and fail-safe console logging.
 * **Account Identity Profile:** Self-service profile management, avatar uploads with automated MIME/extension verification, and OTP-authenticated password changes.
@@ -62,7 +60,7 @@ AKIRA strictly separates human administrative governance, high-entropy machine w
 * **Configurable Policy Engine:** Dynamic thresholds and scope conditions allowing custom automated rules.
 
 ### 4. Verification & Audit Plane
-* **Tamper-Evident WORM Audit Trail:** Write-Once, Read-Many audit log chain linked with **HMAC-SHA256 Integrity Signatures** and forward-secure sequence hashes.
+* **Tamper-Evident WORM Audit Trail:** Write-Once, Read-Many audit log chain linked with **HMAC-SHA256 Integrity Signatures** and a separate HKDF-derived signing key per entry.
 * **Compliance PDF Export:** Client-side cryptographic evidence generation in Base64-JSON and signed PDF formats.
 
 ---
@@ -117,7 +115,9 @@ cd Akira
 cd backend
 bun install
 cp .env.example .env
-# Configure MONGO_URI, JWT_SECRET, MASTER_KEY, and SMTP credentials in .env
+# Set MONGO_URI, JWT_SECRET, MASTER_KEY and email credentials in .env
+# Generate each secret with: openssl rand -hex 32
+# The server will not start without a valid MASTER_KEY
 bun dev
 ```
 *Backend runs on `http://localhost:5001`.*
@@ -134,7 +134,8 @@ pnpm dev
 ```bash
 # Run automated risk engine test suite:
 cd ../backend
-bun test_risk_engine.js
+bun test_risk_engine.js   # needs MongoDB
+bun test tests            # configuration checks, no database
 
 # Build frontend bundle:
 cd ../frontend
@@ -205,7 +206,7 @@ pnpm run build
 | **Credential Encryption** | AES-256-GCM AEAD (12-byte IV, 16-byte Tag) | NIST SP 800-38D |
 | **Memory Hygiene** | Rust FFI unmanaged memory zeroization | `zeroize` crate / ISO/IEC 15408 |
 | **Machine Workload Tokens** | Ephemeral JWT SVIDs (HS256 / Ed25519) | SPIFFE Standard |
-| **Audit Log Ledger** | HMAC-SHA256 WORM chain | Forward-secure HKDF ledger |
+| **Audit Log Ledger** | HMAC-SHA256 hash chain | Per-entry HKDF-derived keys |
 | **Containment Speed** | &le; 48ms from packet arrival to lockout | Zero-Trust Automated Defense |
 
 ---

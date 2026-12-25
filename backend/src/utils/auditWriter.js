@@ -1,5 +1,6 @@
 import AuditLog from '../models/AuditLog.js';
 import { signChainedData } from './crypto.js';
+import { getMasterKey } from '../config/env.js';
 
 // Mutex to prevent race conditions on the chain
 let chainLock = Promise.resolve();
@@ -25,7 +26,7 @@ export const writeAuditLog = async (logEntry) => {
     // 2. Sign with chain context
     const signature = signChainedData(
       logEntry,
-      process.env.MASTER_KEY || 'default_master_key',
+      getMasterKey(),
       previousHash,
       sequenceNumber
     );
