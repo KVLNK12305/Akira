@@ -1,3 +1,4 @@
+import { getMasterKey } from '../config/env.js';
 import RiskEvent from '../models/RiskEvent.js';
 import NHIProfile from '../models/NHIProfile.js';
 import APIKey from '../models/APIKey.js';
@@ -186,7 +187,7 @@ export const simulateRiskAttack = async (req, res) => {
     // Auto-provision demo key if database has 0 keys
     if (!keyRecord) {
       const rawKey = generateAPIKey();
-      const encryptedData = encrypt(rawKey, process.env.MASTER_KEY || '8f4b2e1c9d0a3f5b7e6d8c1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c');
+      const encryptedData = encrypt(rawKey, getMasterKey());
       const [iv, authTag, encryptedKey] = encryptedData.split(':');
       const fingerprint = hashFingerprint(rawKey);
 

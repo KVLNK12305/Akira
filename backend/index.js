@@ -8,6 +8,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 import connectDB from './src/config/db.js';
+import { validateEnv } from './src/config/env.js';
 import authRoutes from './src/routes/authRoutes.js';
 import keyRoutes from './src/routes/keyRoutes.js';
 import auditRoutes from './src/routes/auditRoutes.js';
@@ -19,6 +20,13 @@ import riskRoutes from './src/routes/riskRoutes.js';
 import policyRoutes from './src/routes/policyRoutes.js';
 
 dotenv.config();
+
+try {
+  validateEnv();
+} catch (error) {
+  console.error(`Startup aborted: ${error.message}`);
+  process.exit(1);
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -107,8 +115,7 @@ app.get('/', (req, res) => {
   res.status(200).json({
     system: 'AKIRA Secure Gateway',
     status: 'ONLINE',
-    timestamp: new Date().toISOString(),
-    security_level: 'High (NIST-800-63-2)'
+    timestamp: new Date().toISOString()
   });
 });
 

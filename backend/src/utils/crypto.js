@@ -52,9 +52,9 @@ export const signData = (data, secret) => {
   return hmac.digest('hex');
 };
 
-// 6. FORWARD-SECURE KEY DERIVATION (HKDF-based)
+// 6. PER-ENTRY KEY DERIVATION (HKDF-based)
 // Derives a unique signing key per log entry using HKDF
-// Even if current MASTER_KEY leaks, past derived keys cannot be recomputed
+// Not forward-secure: anyone holding MASTER_KEY can recompute every derived key
 export const deriveSigningKey = (masterKey, sequenceNumber) => {
   const ikm = Buffer.from(masterKey, 'hex');
   const salt = Buffer.from(`akira-audit-seq-${sequenceNumber}`);
