@@ -4,10 +4,10 @@ import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import path from 'path';
+import { createCorsMiddleware } from './src/config/cors.js';
 import { fileURLToPath } from 'url';
 
 import connectDB from './src/config/db.js';
-import { createCorsMiddleware } from './src/config/cors.js';
 import authRoutes from './src/routes/authRoutes.js';
 import keyRoutes from './src/routes/keyRoutes.js';
 import auditRoutes from './src/routes/auditRoutes.js';
