@@ -1,6 +1,5 @@
 import dotenv from 'dotenv';
 import express from 'express';
-import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
@@ -8,6 +7,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 import connectDB from './src/config/db.js';
+import { createCorsMiddleware } from './src/config/cors.js';
 import authRoutes from './src/routes/authRoutes.js';
 import keyRoutes from './src/routes/keyRoutes.js';
 import auditRoutes from './src/routes/auditRoutes.js';
@@ -66,27 +66,8 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 
-// CORS Configuration (Allow Frontend & Vercel)
-app.use(cors({
-  origin: (origin, callback) => {
-    if (!origin) return callback(null, true);
-    
-    const allowedOrigins = [
-      'http://localhost:5173',
-      'http://127.0.0.1:5173',
-      process.env.CORS_ORIGIN
-    ];
-    
-    if (allowedOrigins.includes(origin) || /^https:\/\/.*\.vercel\.app$/.test(origin) || /^https:\/\/.*\.onrender\.com$/.test(origin)) {
-      callback(null, true);
-    } else {
-      callback(new Error('Not allowed by CORS'));
-    }
-  },
-  credentials: true,
-  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'x-nhi-machine', 'x-device-signature']
-}));
+// CORS: exact allowlist, see src/config/cors.js
+app.use(createCorsMiddleware());
 
 // Static Files
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
