@@ -15,7 +15,8 @@ import { updateNHIProfile } from './src/services/profileBuilder.js';
 dotenv.config();
 
 const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/akira_db';
-const MASTER_KEY = process.env.MASTER_KEY || '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+// Test-only key. The audit writer reads it from the environment, so set it there too.
+const MASTER_KEY = (process.env.MASTER_KEY ||= '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef');
 
 async function runEnterpriseTests() {
   console.log('\n======================================================================');
