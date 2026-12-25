@@ -4,7 +4,9 @@
 
 Default-deny applies not only to authentication and authorization policies, but to **infrastructure and dependency failures**. An adversary or malfunctioning agent attempting to induce timeouts, resource exhaustion, or database disconnections will never trigger an "open" failure mode.
 
-If a security or audit control cannot execute, the operation is unconditionally **DENIED**.
+If a security or audit control cannot execute, the MCP operation is **DENIED**.
+
+One exception sits outside MCP: on the root-key path, a Rust module failure is treated as a match (`backend/src/middleware/apiKeyMiddleware.js:45`).
 
 ---
 

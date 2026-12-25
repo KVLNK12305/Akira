@@ -2,16 +2,63 @@
 <html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2310b981' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/><path d='m9 12 2 2 4-4'/></svg>" />
+    <link rel="icon" type="image/svg+xml" href="/akira.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#020617" />
-    <meta name="description" content="AKIRA - Enterprise Non-Human Identity Gateway & Real-Time AI Threat Sentinel" />
+    <meta name="theme-color" content="#141415" />
+    <meta name="description" content="AKIRA issues, inspects and revokes identities for services, workers and AI agents" />
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:ital,wght@0,300;0,400;0,500;0,700;1,400&family=Outfit:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <title>AKIRA | AI Threat Sentinel & Machine Identity Gateway</title>
+    <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@115,800&family=JetBrains+Mono:wght@400;500;600&family=Schibsted+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
+    <style>html { background: #141415; }
+      #boot { position: fixed; inset: 0; z-index: 100; display: grid; place-content: center; justify-items: center; overflow: hidden; color: #a1a1a6; font: 400 15px/1.5 "Schibsted Grotesk", system-ui, sans-serif; }
+      #boot > i { position: absolute; top: 0; bottom: 0; width: 50.5%; background: #141415; transition: transform .7s cubic-bezier(.76,0,.24,1); }
+      #boot > i:first-child { left: 0; border-right: 1px solid #232325; }
+      #boot > i:nth-child(2) { right: 0; }
+      #boot .page { position: relative; width: min(84vw, 400px); container-type: inline-size; overflow: hidden; border-radius: 12px; background: #e9e6dc; color: #0f0f10; transition: transform .45s cubic-bezier(.5,0,.75,0), opacity .3s .1s; }
+      #boot .head { display: flex; justify-content: space-between; padding: 3cqw 5cqw; border-bottom: 1px solid rgb(15 15 16 / .7); font-size: 3.6cqw; font-weight: 600; }
+      #boot .body { display: flex; gap: 5cqw; padding: 5cqw; }
+      #boot svg { width: 27cqw; height: 27cqw; padding: 2cqw; box-sizing: border-box; border-radius: 4px; background: #d7d3c5; }
+      #boot rect { animation: boot-cell .25s ease-out both; }
+      #boot .lines { flex: 1; display: grid; align-content: space-evenly; }
+      #boot .lines b { height: 2.6cqw; border-radius: 2px; background: #d0ccbd; }
+      #boot .mrz { position: relative; padding: 3cqw 5cqw; background: #dedacc; font: 500 3.35cqw/1.5 "JetBrains Mono", ui-monospace, monospace; white-space: pre; overflow: hidden; }
+      #boot .mrz::after { content: ""; position: absolute; inset: 0; background: #dedacc; transform: translateX(calc(5% + 90% * var(--read, 0))); transition: transform .5s steps(15); }
+      #boot .beam { position: absolute; inset: 0 0 auto; height: 100%; animation: boot-scan 1.5s cubic-bezier(.45,0,.55,1) infinite alternate; }
+      #boot .beam::before { content: ""; position: absolute; inset: 0 0 auto; height: 3px; background: #f4c430; }
+      #boot .stamp { font-family: Archivo, sans-serif; font-stretch: 115%; position: absolute; right: 6cqw; top: 19cqw; padding: 1cqw 4cqw; border: 3px solid #1f7a50; border-radius: 6px; color: #1f7a50; font-size: 6.4cqw; font-weight: 800; opacity: 0; transform: rotate(-10deg) scale(1.7); }
+      #boot p { position: relative; margin: 24px 0 0; height: 3em; text-align: center; transition: opacity .2s; }
+      #boot p span { display: block; opacity: 0; animation: boot-cell .4s 6s forwards; }
+      #boot[data-state] .beam { visibility: hidden; }
+      #boot[data-state] .stamp { opacity: 1; transform: rotate(-10deg); transition: transform .2s cubic-bezier(.22,1,.36,1), opacity .06s; }
+      #boot[data-state] p { opacity: 0; }
+      #boot[data-state=open] { pointer-events: none; }
+      #boot[data-state=open] > i:first-child { transform: translateX(-100%); }
+      #boot[data-state=open] > i:nth-child(2) { transform: translateX(100%); }
+      #boot[data-state=open] .page { transform: translateY(70vh) rotate(8deg); opacity: 0; }
+      @keyframes boot-cell { from { opacity: 0 } to { opacity: 1 } }
+      @keyframes boot-scan { to { transform: translateY(calc(100% - 3px)) } }
+      @media (prefers-reduced-motion: reduce) {
+        #boot *, #boot *::after { transition-duration: .01s !important; }
+        #boot .beam { display: none; }
+        #boot[data-state=open] { opacity: 0; transition: opacity .3s; }
+      }
+    </style>
+    <noscript><style>#boot { display: none; }</style></noscript>
+    <title>AKIRA | Passport control for machines</title>
   </head>
-  <body class="bg-[#020617] text-slate-100 antialiased selection:bg-emerald-500/30 selection:text-emerald-300">
+  <body>
+    <!-- Shown before any script arrives. src/lib/boot.js moves it along and removes it. -->
+    <div id="boot" role="status">
+      <i></i><i></i>
+      <div class="page" aria-hidden="true">
+        <div class="head"><span>Visitor</span><span>AKR</span></div>
+        <div class="body"><svg viewBox="0 0 5 5"><rect x="0.04" y="0.04" width=".92" height=".92" style="animation-delay:150ms"/><rect x="4.04" y="0.04" width=".92" height=".92" style="animation-delay:150ms"/><rect x="1.04" y="0.04" width=".92" height=".92" style="animation-delay:150ms"/><rect x="3.04" y="0.04" width=".92" height=".92" style="animation-delay:150ms"/><rect x="2.04" y="0.04" width=".92" height=".92" style="animation-delay:150ms"/><rect x="0.04" y="1.04" width=".92" height=".92" style="animation-delay:280ms"/><rect x="4.04" y="1.04" width=".92" height=".92" style="animation-delay:280ms"/><rect x="2.04" y="1.04" width=".92" height=".92" style="animation-delay:280ms"/><rect x="1.04" y="2.04" width=".92" height=".92" style="animation-delay:410ms"/><rect x="3.04" y="2.04" width=".92" height=".92" style="animation-delay:410ms"/><rect x="0.04" y="3.04" width=".92" height=".92" style="animation-delay:540ms"/><rect x="4.04" y="3.04" width=".92" height=".92" style="animation-delay:540ms"/><rect x="1.04" y="3.04" width=".92" height=".92" style="animation-delay:540ms"/><rect x="3.04" y="3.04" width=".92" height=".92" style="animation-delay:540ms"/><rect x="1.04" y="4.04" width=".92" height=".92" style="animation-delay:670ms"/><rect x="3.04" y="4.04" width=".92" height=".92" style="animation-delay:670ms"/><rect x="2.04" y="4.04" width=".92" height=".92" style="animation-delay:670ms"/></svg><div class="lines"><b style="width:70%"></b><b style="width:92%"></b><b style="width:48%"></b></div></div>
+        <div class="mrz">P&lt;AKRVISITOR&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;<br>0214AKIRA&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;</div>
+        <div class="beam"></div>
+        <div class="stamp">Welcome</div>
+      </div>
+      <p>Checking your papers<span>Still checking. The gateway may be waking up</span></p>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

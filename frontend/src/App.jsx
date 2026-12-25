@@ -1,198 +1,109 @@
-import { useState, useEffect } from "react";
+import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import api from "./api/axios";
-import { Loader2 } from "lucide-react";
-
-// Views
+import { Loading } from "./components/Loading";
+import { arrive, arriveAtView } from "./lib/boot";
+import { useRoute } from "./lib/route";
 import { HeroView } from "./views/HeroView";
-import LoginView from "./views/LoginView";
-import { MFAView } from "./views/MFAView";
-import { DashboardView } from "./views/DashboardView";
-import ProfileView from "./views/ProfileView";
-import { DocumentationView } from "./views/DocumentationView";
 
-/* eslint-disable react-hooks/set-state-in-effect */
+const LoginView = lazy(() => import("./views/LoginView"));
+const MFAView = lazy(() => import("./views/MFAView").then((m) => ({ default: m.MFAView })));
+const DashboardView = lazy(() => import("./views/DashboardView").then((m) => ({ default: m.DashboardView })));
+const ProfileView = lazy(() => import("./views/ProfileView"));
+const DocumentationView = lazy(() => import("./views/DocumentationView").then((m) => ({ default: m.DocumentationView })));
+
 export default function App() {
   return (
     <AuthProvider>
-      <MainLogic />
+      <SessionKnown />
+      <Suspense fallback={<Loading />}>
+        <Views />
+      </Suspense>
     </AuthProvider>
   );
 }
 
-function MainLogic() {
-  const { user, tempEmail, logout, loading: authLoading } = useAuth();
-  const [view, setView] = useState("hero");
+/** AuthProvider holds its children back until the session check answers. */
+function SessionKnown() {
+  useEffect(() => arrive("session"), []);
+  return null;
+}
 
-  // Data State
+/** Which screen the visitor may see, given where they asked to go. */
+function resolveView(requested, user, tempEmail) {
+  if (requested === "docs") return "docs";
+  if (user) return requested === "profile" ? "profile" : "console";
+  if (tempEmail) return "mfa";
+  return requested === "login" || requested === "mfa" ? "login" : "";
+}
+
+function Views() {
+  const { user, tempEmail, logout } = useAuth();
+  const [[requested = "", section], go] = useRoute();
   const [keys, setKeys] = useState([]);
   const [logs, setLogs] = useState([]);
+  const [loadError, setLoadError] = useState("");
 
-  // --- 2. ROBUST DATA FETCHING ---
-  async function fetchDashboardData() {
-    try {
-      // Run fetches in parallel for speed
-      const [keysRes, logsRes] = await Promise.allSettled([
-        api.get('/keys'),
-        api.get('/audit-logs') // Ensure this route exists in backend or it will fail gracefully
-      ]);
+  const view = resolveView(requested, user, tempEmail);
 
-      // 1. Handle Keys
-      if (keysRes.status === 'fulfilled') {
-        setKeys(keysRes.value.data);
-      } else {
-        setKeys([]);
-      }
+  // Effects wait for lazy views, so this runs once the first screen is really there.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- only the first view matters
+  useEffect(() => { arriveAtView(view === ""); }, []);
 
-      // 2. Handle Logs (With Fallback for Demo)
-      if (logsRes.status === 'fulfilled' && Array.isArray(logsRes.value.data) && logsRes.value.data.length > 0) {
-        setLogs(logsRes.value.data);
-      } else {
-        // 🚨 DEMO FALLBACK: If DB is empty, show these so the Dashboard isn't blank
-        setLogs([
-          { id: 1, action: "SYSTEM_INIT", desc: "Secure Gateway Online - v2.0", time: new Date().toISOString() },
-          { id: 2, action: "INTEGRITY_CHECK", desc: "Rust Core: 100% Secure", time: new Date(Date.now() - 5000).toISOString() },
-          { id: 3, action: "AUTH_EVENT", desc: "Admin Session Established", time: new Date().toISOString() }
-        ]);
-      }
-    } catch (err) {
-      console.error("Failed to fetch dashboard data", err);
-    }
-  };
-
-  // --- 1. SMART ROUTING LOGIC ---
   useEffect(() => {
-    // Wait for AuthContext to finish checking session cookie
-    if (authLoading) return;
+    if (view !== requested) go(view, { replace: true });
+  }, [view, requested, go]);
 
-    // Case A: Fully Authenticated
-    if (user) {
-      if (view === "hero" || view === "login" || view === "mfa") {
-        setView("dashboard");
-      }
-      fetchDashboardData();
-    }
-    // Case B: Login success, waiting for MFA -> Go to MFA
-    else if (tempEmail) {
-      setView("mfa");
-    }
-    // Case C: Logged out -> If currently on restricted pages, kick to Hero
-    else {
-      // 🛡️ SECURITY JANITOR: Completely Purge Sensitive Data on Logout
-      setKeys([]);
-      setLogs([]);
+  const refresh = useCallback(async () => {
+    const [keysRes, logsRes] = await Promise.allSettled([api.get("/keys"), api.get("/audit-logs")]);
+    if (keysRes.status === "fulfilled") setKeys(keysRes.value.data);
+    if (logsRes.status === "fulfilled" && Array.isArray(logsRes.value.data)) setLogs(logsRes.value.data);
+    const failed = [keysRes, logsRes].some((r) => r.status === "rejected");
+    setLoadError(failed ? "Some data could not be loaded. What you see may be out of date." : "");
+  }, []);
 
-      if (view === "dashboard" || view === "mfa" || view === "profile") {
-        setView("hero");
-      }
-    }
-  }, [user, tempEmail, authLoading]);
+  const userId = user?._id || user?.email;
+  useEffect(() => {
+    if (!userId) return;
+     
+    refresh();
+    return () => { setKeys([]); setLogs([]); }; // Nothing sensitive outlives the session.
+  }, [userId, refresh]);
 
-  
-  // --- 3. HANDLERS ---
-  const handleStart = () => setView("login");
-  const handleDocs = () => setView("docs");
-
-  const handleMfaSuccess = () => {
-    // AuthContext updates 'token', triggering the useEffect above to switch to 'dashboard'
-    console.log("MFA Verified. Redirecting...");
-  };
-
-  const handleLogout = () => {
-    logout();
-    setView("hero");
-    setKeys([]);
-    setLogs([]);
-  };
+  const handleLogout = () => { logout(); go(""); };
 
   const handleGenerateKey = async (name, scopes) => {
-    try {
-      // Call Backend
-      const res = await api.post('/keys/generate', { name, scopes });
-      // console.log("Key generated:", res.data);
-
-      // Fetch updated keys from backend to get fingerprint and complete data
-      try {
-        const keysRes = await api.get('/keys');
-        setKeys(keysRes.data);
-      } catch (err) {
-        console.error("Failed to refresh keys:", err);
-        // Fallback: Add to local state with temporary data
-        const newKey = {
-          id: res.data.keyId,
-          name: name,
-          fingerprint: undefined,
-          scopes: res.data.scopes || scopes,
-          status: 'Active',
-          createdAt: new Date().toISOString()
-        };
-        setKeys(prev => [newKey, ...prev]);
-      }
-
-      // Add a log entry locally for "Alive" feel
-      setLogs(prev => [{
-        id: Date.now(),
-        action: "KEY_GENERATION",
-        desc: `New Credentials issued: ${name}`,
-        time: new Date().toISOString()
-      }, ...prev]);
-
-      // alert("API Key Generated Successfully");
-      return res.data.apiKey; // 🚀 RETURN the key so Dashboard can show it!
-    } catch (err) {
-      console.error(err);
-      alert("Failed to generate key: " + (err.response?.data?.error || "Server Error"));
-    }
+    const res = await api.post("/keys/generate", { name, scopes });
+    await refresh();
+    return res.data.apiKey;
   };
 
-  const handleDeleteKey = (keyId) => {
-    setKeys(prev => prev.filter(k => k.id !== keyId));
-  };
-
-  // --- 4. VIEW RENDERING ---
-
-  // ⏳ Global Loading State (Prevents Flash of Unauthenticated Content)
-  if (authLoading) {
-    return (
-      <div className="h-screen bg-slate-950 flex items-center justify-center text-emerald-500 gap-3">
-        <Loader2 className="animate-spin" size={24} />
-        <span className="font-mono text-sm tracking-wider">INITIALIZING GATEWAY...</span>
-      </div>
-    );
-  }
-
-  // 📱 View Switcher
   switch (view) {
-    case "hero":
-      return <HeroView onStart={handleStart} onDocs={handleDocs} />;
-
     case "login":
-      return <LoginView />;
-
+      return <LoginView onHome={() => go("")} />;
     case "mfa":
-      return <MFAView onVerify={handleMfaSuccess} onLogout={handleLogout} />;
-
-    case "dashboard":
+      return <MFAView />;
+    case "console":
       return (
         <DashboardView
           user={user}
+          tab={section}
+          onTab={(next) => go(`console/${next}`)}
           keys={keys}
           logs={logs}
+          loadError={loadError}
           onGenerateKey={handleGenerateKey}
+          onRefresh={refresh}
           onLogout={handleLogout}
-          onDeleteKey={handleDeleteKey}
-          onRefreshKeys={fetchDashboardData}
-          onProfile={() => setView("profile")}
+          onProfile={() => go("profile")}
+          onDocs={() => go("docs")}
         />
       );
-
     case "profile":
-      return <ProfileView onBack={() => setView("dashboard")} onLogout={handleLogout} />;
-
+      return <ProfileView onBack={() => go("console")} onLogout={handleLogout} />;
     case "docs":
-      return <DocumentationView onBack={() => setView(user ? "dashboard" : "hero")} roleLabel={user?.role} />;
-
+      return <DocumentationView section={section} onSection={(id) => go(`docs/${id}`)} onBack={() => go(user ? "console" : "")} signedIn={!!user} />;
     default:
-      return <HeroView onStart={handleStart} onDocs={handleDocs} />;
+      return <HeroView onStart={() => go("login")} onDocs={() => go("docs")} />;
   }
 }

@@ -9,7 +9,7 @@
 | **Session Replay / Hijacking** | Spoofing | Critical | Ephemeral SVID re-validation per invocation + immutable session binding. |
 | **Simulation on Production Workloads** | Denial of Service | Critical | `simulationEligible: true` strict database guardrail. |
 | **Interface Probing & Abuse** | Information Disclosure | Medium | `rate-limit.js` closed-loop feedback raising caller's live risk score. |
-| **Audit Ledger Tampering** | Repudiation | Critical | HKDF forward-secure HMAC hash chain with monotonic sequence numbers. |
+| **Audit Ledger Tampering** | Repudiation | Critical | HMAC hash chain with sequence numbers. Detects edits and gaps by anyone without `MASTER_KEY`. Does not detect a truncated end. |
 
 ---
 
@@ -82,7 +82,7 @@ In a naive MCP server, the authorization check passes ("Does caller have `mcp:ri
 In AKIRA, authorization does not stop at checking scopes. The request enters `backend/src/mcp/confused-deputy.js`:
 1. It queries the target key's ownership record: `owner: TenantA`.
 2. It extracts the caller's verified bound identity: `owner: TenantB`.
-3. It verifies whether caller possesses global governance scope (`mcp:admin`).
+3. It verifies whether the caller holds a governance scope (`mcp:admin`, `admin`, `mcp:forensics:read` or `read:data`).
 4. If not, access is strictly denied:
 ```json
 {

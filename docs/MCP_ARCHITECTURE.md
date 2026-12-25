@@ -30,7 +30,7 @@ The fundamental tenet is:
                                         │
                          ┌──────────────▼──────────────┐
                          │     AKIRA Risk Sentinel     │◄─── Abuse / Probes
-                         │   (Live 8-Signal Engine)    │     raise caller risk
+                         │   (Weighted rule engine)    │     raise caller risk
                          └──────────────┬──────────────┘
                                         │
                                 Fail-Closed Gate
@@ -39,10 +39,10 @@ The fundamental tenet is:
                          ▼                             ▼
                  [ALLOW: HTTP 200]             [DENY: HTTP 403 / 429]
                 AKIRA Service Layer              Fail-Closed Handlers
-              (backend/src/services/)          (WORM Hash Audit Log)
+              (backend/src/services/)          (Signed audit entry) 
                          │                             │
                          ▼                             ▼
-               MongoDB / Rust Core ──────► WORM Hash-Chained Audit
+               MongoDB / Rust Core ──────► Hash-Chained Audit
 ```
 
 ---
@@ -55,10 +55,10 @@ The fundamental tenet is:
 | **Session Manager** | `backend/src/mcp/session.js` | Binds connection to verified SVID; re-verifies SVID on **every single tool invocation**; prevents mid-session identity switching. |
 | **Authentication** | `backend/src/mcp/auth.js` | Validates JWT-SVID signature, expiration, database revocation status in `EphemeralToken`, and parent key quarantine. |
 | **Authorization** | `backend/src/mcp/authorization.js` | Evaluates least-privilege scopes, risk-adaptive thresholds, and confused-deputy constraints. |
-| **Confused-Deputy Scoper** | `backend/src/mcp/confused-deputy.js` | Prevents caller from querying keys outside authorized tenant/owner boundary. |
+| **Confused-Deputy Scoper** | `backend/src/mcp/confused-deputy.js` | Prevents a tool call that names a key from reaching outside the caller's owner boundary. Calls without a `keyId`, and `resources/read`, are not covered yet. |
 | **Rate Limiter & Abuse Feedback** | `backend/src/mcp/rate-limit.js` | Tiered in-memory sliding window; automatically reports repeated denials as `SCOPE_ESCALATION` or `VELOCITY_SPIKE` to Risk Engine. |
 | **Prompt Injection Guard** | `backend/src/mcp/injection-guard.js` | Wraps untrusted free-text with `{ _untrusted: true, value: "..." }`; truncates strings > 500 chars; strips sensitive fields. |
-| **WORM Audit Writer** | `backend/src/mcp/audit.js` | Synchronous, blocking, fail-closed audit logger using HKDF forward-secure hash chaining. |
+| **Audit Writer** | `backend/src/mcp/audit.js` | Synchronous, blocking, fail-closed audit logger using an HMAC hash chain with per-entry HKDF keys. Not forward-secure: every key derives from `MASTER_KEY`. |
 
 ---
 
@@ -69,4 +69,4 @@ The fundamental tenet is:
 2. **Containment Service (`backend/src/services/containmentService.js`)**:
    When simulated attacks trigger critical risk, real key quarantine and token invalidation occurs via `quarantineKey`.
 3. **Rust Native Core (`backend/src/utils/rustEngine.js`)**:
-   Secure hardware attestation and zeroization are integrated into the scoring loop.
+   Vault attestation and zeroization run on the root-key path. This is software, not hardware, attestation.

@@ -55,7 +55,7 @@ $$\text{Authorization} = \text{SVID Identity} + \text{MCP Scope} + \text{Tool Ri
 
 ## 4. Closed-Loop Risk Feedback Mechanism
 
-An AI agent cannot probe the MCP interface with impunity. Every anomalous behavior degrades the caller's own risk score in real-time:
+Denied tool calls and rate-limit breaches raise the caller's own risk score. Schema validation failures and `resources/read` do not:
 
 ```text
 AI Agent sends unauthorized tool call

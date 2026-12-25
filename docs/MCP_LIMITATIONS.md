@@ -7,7 +7,7 @@ In accordance with strict application security principles, this document provide
 ## 1. Transport Layer Binding: JWT-SVID vs. Native mTLS Socket
 
 - **Current Implementation (V1)**: The MCP session is bound to an ephemeral, cryptographically signed JWT-SVID. The token's signature, expiry, database revocation status, and parent key status are re-verified on **every single tool invocation** (no connection caching).
-- **V1 Limitation**: Client cert-based mutual TLS (mTLS) termination where the client's X.509 certificate is bound directly to the TCP socket is not yet implemented at the Bun HTTP server layer. An attacker who steals an in-flight ephemeral token before its 5-minute expiry could theoretically present it from another IP if reverse-proxy IP headers are spoofed.
+- **V1 Limitation**: Client cert-based mutual TLS (mTLS) termination where the client's X.509 certificate is bound directly to the TCP socket is not yet implemented at the Bun HTTP server layer. An attacker who steals an in-flight ephemeral token before it expires (5 minutes by default, 1 hour at most) can use it from any address. The client IP is recorded and not compared.
 - **V2 Roadmap**: Implement mTLS socket peer-certificate extraction via Envoy or NGINX ingress.
 
 ---
@@ -42,7 +42,18 @@ In accordance with strict application security principles, this document provide
 
 ---
 
-## 6. Threat Intel Air-Gap Fallbacks
+## 6. Threat Intelligence Coverage
 
-- **Current Implementation (V1)**: Geolocation distance and IP reputation rely on external threat intelligence services.
-- **V1 Limitation**: In completely air-gapped environments without egress access, external threat feeds fall back to default reputation scoring, relying solely on local behavioral deviations and hardware attestation.
+- **Current Implementation (V1)**: Geolocation and IP reputation use a small table built into the code.
+- **V1 Limitation**: Addresses outside that table get default values, so geographic signals only fire for the ranges it lists.
+
+---
+
+## 7. Protocol Revision
+
+- **Current Implementation (V1)**: MCP `2024-11-05`, with an `initialize` handshake.
+- **V1 Limitation**: The `2026-07-28` revision removes sessions and that handshake, and requires `server/discover`. The SSE route does not return responses over the stream, so standard SSE clients cannot use it. Use stdio or plain POST.
+
+## 8. Shared Token Audience
+
+- **V1 Limitation**: Payment tokens and MCP tokens share the audience `akira-data-plane`. The current MCP specification requires servers to accept only tokens issued for them.
