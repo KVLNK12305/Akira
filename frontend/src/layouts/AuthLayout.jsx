@@ -55,7 +55,7 @@ export function AuthLayout({ children, title, subtitle }) {
         {/* Security Compliance Guarantee Footer */}
         <div className="mt-6 flex items-center justify-center gap-4 text-slate-500 text-[11px] font-mono tracking-widest uppercase">
           <span className="flex items-center gap-1.5">
-            <Lock className="w-3 h-3 text-emerald-500/70" /> NIST 800-63B
+            <Lock className="w-3 h-3 text-emerald-500/70" /> Argon2id + MFA
           </span>
           <span>•</span>
           <span className="flex items-center gap-1.5">

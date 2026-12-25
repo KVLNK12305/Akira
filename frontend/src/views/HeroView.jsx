@@ -367,7 +367,7 @@ export function HeroView({ onStart, onDocs }) {
               <span className="text-emerald-400">Fortified for Zero-Trust SecOps.</span>
             </h2>
             <p className="text-slate-400 text-base md:text-lg leading-relaxed">
-              Integrate military-grade encryption, HMAC WORM audit logging, and AI automated containment in just 2 lines of code.
+              Integrate AES-256-GCM encryption, HMAC WORM audit logging, and AI automated containment in just 2 lines of code.
             </p>
 
             <div className="space-y-3 pt-2">
@@ -429,7 +429,7 @@ export function HeroView({ onStart, onDocs }) {
               icon={FileCode2} 
               title="HMAC WORM Audit Logs" 
               desc="Cryptographically sealed audit logs with forensic PDF and SIEM JSON extraction." 
-              badge="NIST COMPLIANT"
+              badge="TAMPER-EVIDENT"
             />
             <BentoCard 
               icon={Database} 
