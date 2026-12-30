@@ -34,7 +34,7 @@ A bearer token works for anyone who copies it. The IETF [WIMSE group](https://da
 
 [SP 800-63-4](https://csrc.nist.gov/pubs/sp/800/63/4/final) became final in July 2025. The README used to claim compliance with 800-63-2, which was [withdrawn in June 2017](https://csrc.nist.gov/pubs/sp/800/63/2/final).
 
-One rule matters most here: [email must not be used for out-of-band authentication](https://pages.nist.gov/800-63-4/sp800-63b.html). An emailed code therefore does not count as a second factor. AAL2 must also offer a phishing-resistant option, which in practice means passkeys.
+One rule matters most here: [email must not be used for out-of-band authentication](https://pages.nist.gov/800-63-4/sp800-63b.html). An emailed code therefore does not count as a second factor, so AKIRA uses authenticator-app codes and emails a code only to confirm a new account's inbox. AAL2 must also offer a phishing-resistant option, which in practice means passkeys.
 
 ### AI agents: MCP
 
@@ -74,7 +74,7 @@ The list is the [2025 edition](https://owasp.org/projects/non-human-identities-t
 |---|---|---|
 | NIST SP 800-38D (AES-GCM) | Follows the main points | 96-bit random IV and 128-bit tag |
 | RFC 9106 (Argon2id) | Follows | Library defaults: 64 MiB, 3 passes, 4 lanes |
-| NIST SP 800-63B-4 AAL2 | Does not meet | Emailed codes, no phishing-resistant option |
+| NIST SP 800-63B-4 AAL2 | Does not meet | Authenticator-app codes, no phishing-resistant option |
 | SPIFFE JWT-SVID | Does not meet | Algorithm and subject |
 | MCP 2026-07-28 | Does not meet | Older revision, shared audience, session-based |
 | RFC 8705 (mTLS-bound tokens) | Not implemented | Previously claimed in the UI. The claim is removed |

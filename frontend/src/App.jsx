@@ -30,21 +30,21 @@ function SessionKnown() {
 }
 
 /** Which screen the visitor may see, given where they asked to go. */
-function resolveView(requested, user, tempEmail) {
+function resolveView(requested, user, challenge) {
   if (requested === "docs") return "docs";
   if (user) return requested === "profile" ? "profile" : "console";
-  if (tempEmail) return "mfa";
+  if (challenge) return "mfa";
   return requested === "login" || requested === "mfa" ? "login" : "";
 }
 
 function Views() {
-  const { user, tempEmail, logout } = useAuth();
+  const { user, challenge, logout } = useAuth();
   const [[requested = "", section], go] = useRoute();
   const [keys, setKeys] = useState([]);
   const [logs, setLogs] = useState([]);
   const [loadError, setLoadError] = useState("");
 
-  const view = resolveView(requested, user, tempEmail);
+  const view = resolveView(requested, user, challenge);
 
   // Effects wait for lazy views, so this runs once the first screen is really there.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- only the first view matters

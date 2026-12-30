@@ -58,7 +58,7 @@ No, it makes some changes evident. Editing or removing an entry in the middle br
 
 ### 13. Is an emailed code real MFA?
 
-Not under NIST SP 800-63B-4, which forbids email for out-of-band authentication. The inbox is often protected by a password alone, and a code can be phished. Passkeys fix both, because the browser ties the signature to the site.
+Not under NIST SP 800-63B-4, which forbids email for out-of-band authentication. The inbox is often protected by a password alone, and a code can be phished. AKIRA now uses authenticator-app codes (TOTP, RFC 6238), which removes the inbox from sign-in. A TOTP code can still be phished in real time. Passkeys fix that, because the browser ties the signature to the site.
 
 ### 14. Your token is stolen in transit. What limits the damage?
 

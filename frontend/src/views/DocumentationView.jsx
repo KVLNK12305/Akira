@@ -11,8 +11,9 @@ import { signalLabel } from "../lib/passport";
 
 const ENDPOINTS = [
   ["People", "Session cookie or bearer token", [
-    ["POST", "/api/auth/login", "Check the password and email a code"],
-    ["POST", "/api/auth/verify-mfa", "Exchange the code for a session"],
+    ["POST", "/api/auth/login", "Check the password and open a sign-in challenge"],
+    ["POST", "/api/auth/mfa-setup", "Secret and QR link for a new authenticator"],
+    ["POST", "/api/auth/verify-mfa", "Answer the challenge with a code. Ends in a session"],
     ["GET", "/api/keys", "List your keys, or every key as admin or auditor"],
     ["POST", "/api/keys/generate", "Issue a key. The secret is returned once"],
     ["POST", "/api/keys/:id/rotate", "Replace a key's secret"],
@@ -93,7 +94,7 @@ const PAGES = [
       <P>AKIRA stands between machines and the APIs they call. Each service, worker or agent holds one credential, and every request made with that root key is scored before it is let through.</P>
       <RequestFigure />
       <H>Two kinds of caller</H>
-      <P>People sign in with a password and an emailed code, then manage keys, policies and quarantines. Machines never sign in. They present a root key, or better, a short-lived token bought with one.</P>
+      <P>People sign in with a password and a code from an authenticator app, then manage keys, policies and quarantines. Machines never sign in. They present a root key, or better, a short-lived token bought with one.</P>
       <H>What is stored</H>
       <P>The secret is encrypted with AES-256-GCM and indexed by its SHA-256 fingerprint. Lookups use the fingerprint. The encrypted copy is opened inside a Rust library, compared, and wiped there.</P>
       <H>What happens on a bad score</H>

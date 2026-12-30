@@ -9,7 +9,7 @@ A stolen API key looks exactly like a real one. AKIRA also checks whether the ca
 ## What it does
 
 **For people**
-- Password sign-in with Argon2id, then a six-digit emailed code
+- Password sign-in with Argon2id, then a six-digit code from an authenticator app (TOTP, RFC 6238)
 - Three roles: `Admin`, `Developer` and `Auditor`, with requests to change role
 
 **For machines**
@@ -66,7 +66,7 @@ On a development laptop with a local database, scoring took a median of 2.8 ms a
 | Backend | Bun, Express 5, MongoDB |
 | Native module | Rust over Bun FFI |
 | Frontend | React 18, Vite (Rolldown), Tailwind CSS 4 |
-| Components | Base UI, Sonner, cmdk, NumberFlow, input-otp |
+| Components | Base UI, Sonner, cmdk, NumberFlow, input-otp, qrcode.react |
 | Motion | GSAP ScrollTrigger and three.js |
 
 ## Quick start
@@ -90,7 +90,7 @@ pnpm install
 pnpm dev               # http://localhost:5173
 ```
 
-Without a mail provider, sign-in codes are printed in the backend console.
+The first sign-in emails one code to confirm the inbox, then pairs an authenticator app. Later sign-ins send no mail. In development, the emailed code is also printed in the backend console.
 
 ### Tests
 
@@ -104,6 +104,7 @@ bun test_mcp_hardened.js
 bun test_risk_engine.js
 bun test_brutal_framework.js
 bun test_sudo_logic.js
+bun test_mfa_login.js
 
 cd ../frontend && pnpm lint && pnpm build
 ```
@@ -115,8 +116,10 @@ cd ../frontend && pnpm lint && pnpm build
 ### 1. Human Auth & Profile Governance
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `POST` | `/api/auth/login` | Initiate login challenge (dispatches 6-digit email OTP) |
-| `POST` | `/api/auth/verify-mfa` | Verify OTP challenge, issue session cookie & JWT |
+| `POST` | `/api/auth/login` | Check the password and return a sign-in challenge ID |
+| `POST` | `/api/auth/mfa-setup` | Secret and `otpauth://` link for a new authenticator |
+| `POST` | `/api/auth/verify-mfa` | Answer the challenge with an emailed, authenticator or recovery code |
+| `POST` | `/api/auth/resend-mfa` | Resend the emailed code during first-time setup |
 | `POST` | `/api/auth/google` | Sign in with a Google access token |
 | `GET` | `/api/auth/me` | Rehydrate authenticated user session |
 | `GET` | `/api/auth/logout` | Revoke session cookies and clear tokens |
@@ -195,7 +198,7 @@ AKIRA implements MCP revision `2024-11-05`. The `/api/v1/mcp/sse` route opens a 
 | :--- | :--- | :--- |
 | Key encryption | AES-256-GCM, 96-bit IV, 128-bit tag | NIST SP 800-38D |
 | Passwords | Argon2id, 64 MiB, 3 passes, 4 lanes | RFC 9106 |
-| Operator sign-in | Password and emailed code | Does not meet NIST SP 800-63B-4 AAL2 |
+| Operator sign-in | Password and TOTP (RFC 6238) | Does not meet NIST SP 800-63B-4 AAL2, which also needs a phishing-resistant option |
 | Machine tokens | Short-lived `HS256` JWT | Modelled on SPIFFE, not compatible with it |
 | Audit ledger | HMAC-SHA256 hash chain | Tamper-evident, not immutable |
 

@@ -6,7 +6,7 @@ A ten-minute tour for a demo. Start both servers as described in the [README](RE
 Open `http://localhost:5173` and scroll. One stolen key arrives, is inspected, and is detained. The scores shown were recorded from the real engine. At **The record**, edit an entry and watch the signatures stop matching.
 
 ## 2. Sign in
-Create an account, then enter the six-digit code. Without a mail provider the code is in the backend console. New accounts are developers, and an administrator can change that under **Access**.
+Create an account and enter the six-digit code from your email. In development it is also in the backend console. Then scan the QR code with an authenticator app and save the recovery codes. Later sign-ins only need the app. New accounts are developers, and an administrator can change that under **Access**.
 
 ## 3. Give a machine its papers
 In **Key vault**, choose **Issue key**, name it and grant `payment:initiate`. Copy the key now, because it is shown once. Select the row to see its passport.

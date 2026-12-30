@@ -3,8 +3,11 @@ import APIKey from '../models/APIKey.js';
 import AuditLog from '../models/AuditLog.js';
 import { sendEmail } from '../utils/mailer.js';
 import argon2 from 'argon2';
-import { otpStore } from './authController.js';
+import crypto from 'crypto';
 import { signData } from '../utils/crypto.js';
+
+// Password-change codes, held in memory
+const otpStore = {};
 
 // GET /api/users (Admin Only)
 export const getAllUsers = async (req, res) => {
@@ -103,14 +106,14 @@ export const requestPasswordChange = async (req, res) => {
     if (!user) return res.status(404).json({ error: "User not found" });
 
     // 🛡️ SECURITY FIX: Use the same robust OTP structure as login to prevent brute force
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const otp = crypto.randomInt(100000, 1000000).toString();
     otpStore[user.email] = {
       code: otp,
       expiresAt: Date.now() + 5 * 60 * 1000, // 5 min
       attempts: 0
     };
 
-    console.log(`\n🔥 === PASSWORD CHANGE OTP for ${user.email}: ${otp} === 🔥\n`);
+    if (process.env.NODE_ENV !== 'production' && !process.env.RENDER) console.log(`\n🔥 === PASSWORD CHANGE OTP for ${user.email}: ${otp} === 🔥\n`);
 
     const mailOptions = {
       from: `"AKIRA Security" <${process.env.EMAIL_USER}>`,

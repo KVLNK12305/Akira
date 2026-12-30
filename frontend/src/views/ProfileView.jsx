@@ -30,7 +30,7 @@ export default function ProfileView({ onBack, onLogout }) {
           </Panel>
         </div>
       </div>
-      {leaving && <ConfirmModal title="Sign out" message="You will need a new verification code to get back in." confirmLabel="Sign out" onConfirm={onLogout} onCancel={() => setLeaving(false)} />}
+      {leaving && <ConfirmModal title="Sign out" message="You will need a code from your authenticator app to get back in." confirmLabel="Sign out" onConfirm={onLogout} onCancel={() => setLeaving(false)} />}
       <Toasts />
     </div>
   );
