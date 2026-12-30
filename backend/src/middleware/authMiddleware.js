@@ -24,9 +24,9 @@ export const verifyToken = async (req, res, next) => {
 
   for (const token of candidates) {
     try {
-      const decoded = jwt.verify(token, process.env.JWT_SECRET);
+      const decoded = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
       const user = await User.findById(decoded.id).select('-passwordHash');
-      if (user) {
+      if (user && (decoded.v || 0) === (user.sessionVersion || 0)) {
         req.user = user;
         return next();
       }

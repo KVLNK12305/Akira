@@ -9,7 +9,7 @@ import {
   getActiveContainments,
   simulateRiskAttack
 } from '../controllers/riskController.js';
-import { verifyToken, protect } from '../middleware/authMiddleware.js';
+import { verifyToken, isAdmin } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
 
@@ -22,7 +22,7 @@ router.get('/profile/:keyId', verifyToken, getNHIProfile);
 // Containment Controls
 router.get('/containment/active', verifyToken, getActiveContainments);
 router.post('/containment/:keyId/quarantine', verifyToken, quarantineNHI);
-router.post('/containment/:keyId/release', verifyToken, releaseNHI);
+router.post('/containment/:keyId/release', verifyToken, isAdmin, releaseNHI);
 
 // Demo / Simulation Trigger
 router.post('/simulate-attack', verifyToken, simulateRiskAttack);

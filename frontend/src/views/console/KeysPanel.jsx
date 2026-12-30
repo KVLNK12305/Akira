@@ -31,9 +31,9 @@ export function KeysPanel({ user, isAdmin, keys, notify, confirm, intent, onRequ
   const highest = keys.reduce((max, k) => Math.max(max, k.riskScore || 0), 0);
   const fail = (err, fallback) => notify(err.response?.data?.error || fallback, "error");
 
-  const issue = async (name, scopes) => {
+  const issue = async (name, scopes, drills) => {
     try {
-      const value = await onGenerateKey(name, scopes);
+      const value = await onGenerateKey(name, scopes, drills);
       setIssuing(false);
       setSecret({ value, name });
     } catch (err) {
@@ -231,19 +231,20 @@ function SecretCard({ value, name, onDone }) {
 function IssueModal({ onIssue, onClose }) {
   const [name, setName] = useState("");
   const [scopes, setScopes] = useState([]);
+  const [drills, setDrills] = useState(false);
   const [busy, setBusy] = useState(false);
   const toggle = (s) => setScopes((now) => (now.includes(s) ? now.filter((x) => x !== s) : [...now, s]));
   const submit = async (e) => {
     e.preventDefault();
     setBusy(true);
-    await onIssue(name.trim(), scopes);
+    await onIssue(name.trim(), scopes, drills);
     setBusy(false);
   };
   return (
     <Modal title="Issue a key" note="Grant only what this machine needs. The key lasts 30 days." onClose={onClose} className="max-w-lg">
       <form onSubmit={submit} className="space-y-5">
         <Field label="Machine name">
-          <input autoFocus required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} placeholder="Settlement-Worker" className={inputClass} />
+          <input autoFocus required maxLength={60} pattern="[A-Za-z0-9_][A-Za-z0-9_ .:\-]*" title="Letters, numbers, spaces, dots, colons, dashes and underscores" value={name} onChange={(e) => setName(e.target.value)} placeholder="Settlement-Worker" className={inputClass} />
         </Field>
         {SCOPE_GROUPS.map(([label, items]) => (
           <fieldset key={label}>
@@ -260,6 +261,10 @@ function IssueModal({ onIssue, onClose }) {
             </div>
           </fieldset>
         ))}
+        <label className="flex items-start gap-3 text-sm">
+          <input type="checkbox" checked={drills} onChange={(e) => setDrills(e.target.checked)} className="mt-0.5 size-4 accent-signal" />
+          <span>Allow attack drills<span className="mt-0.5 block text-[13px] leading-5 text-ink-2">A drill can quarantine the machine, so leave this off for real services</span></span>
+        </label>
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>Cancel</Button>
           <Button type="submit" variant="primary" disabled={busy || !name.trim() || !scopes.length}>Issue key</Button>

@@ -72,8 +72,8 @@ function Views() {
 
   const handleLogout = () => { logout(); go(""); };
 
-  const handleGenerateKey = async (name, scopes) => {
-    const res = await api.post("/keys/generate", { name, scopes });
+  const handleGenerateKey = async (name, scopes, simulationEligible) => {
+    const res = await api.post("/keys/generate", { name, scopes, simulationEligible });
     await refresh();
     return res.data.apiKey;
   };

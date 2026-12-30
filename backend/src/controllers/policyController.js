@@ -6,7 +6,7 @@ import { writeAuditLog } from '../utils/auditWriter.js';
 export const getPolicies = async (req, res) => {
   try {
     const policies = await ContainmentPolicy.find()
-      .populate('createdBy', 'username email')
+      .populate('createdBy', 'username')
       .sort({ priority: 1, createdAt: -1 });
     res.json(policies);
   } catch (error) {
@@ -53,7 +53,12 @@ export const createPolicy = async (req, res) => {
 export const updatePolicy = async (req, res) => {
   try {
     const { id } = req.params;
-    const policy = await ContainmentPolicy.findByIdAndUpdate(id, req.body, { new: true });
+    const changes = Object.fromEntries(
+      ['name', 'description', 'priority', 'conditions', 'actions', 'enabled']
+        .filter((field) => req.body?.[field] !== undefined)
+        .map((field) => [field, req.body[field]])
+    );
+    const policy = await ContainmentPolicy.findByIdAndUpdate(id, { $set: changes }, { returnDocument: 'after', runValidators: true });
 
     if (!policy) {
       return res.status(404).json({ error: 'Policy not found' });
@@ -63,7 +68,7 @@ export const updatePolicy = async (req, res) => {
       action: 'POLICY_UPDATED',
       actor: req.user._id,
       actorDisplay: req.user.username,
-      details: { policyId: policy._id, name: policy.name, enabled: policy.enabled }
+      details: { policyId: policy._id, name: policy.name, enabled: policy.enabled, changed: Object.keys(changes) }
     };
     await writeAuditLog(logEntry);
 

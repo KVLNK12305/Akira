@@ -11,6 +11,9 @@ import APIKey from '../models/APIKey.js';
  * 2. Is the specific target keyId within this identity's authorized domain? (Evaluated here)
  */
 
+// Reading scopes say what a caller may read, not whose. No issuable scope crosses owners.
+export const isGlobalGovernor = (caller) => (caller?.scopes || []).includes('mcp:admin');
+
 export const verifyCallerTargetAccess = async (caller, targetKeyId) => {
   if (!caller) {
     return {
@@ -28,10 +31,7 @@ export const verifyCallerTargetAccess = async (caller, targetKeyId) => {
     };
   }
 
-  // If caller has administrative or SOC-wide governance scope
-  const hasGlobalGovernance = (caller.scopes || []).some(s => 
-    ['mcp:admin', 'admin', 'read:data', 'mcp:forensics:read'].includes(s)
-  );
+  const hasGlobalGovernance = isGlobalGovernor(caller);
 
   // If caller has strict self-only flag
   if (caller.selfOnly) {
@@ -53,15 +53,13 @@ export const verifyCallerTargetAccess = async (caller, targetKeyId) => {
       };
     }
 
-    // If caller has an owner and is not global admin, enforce owner matching
-    if (!hasGlobalGovernance && caller.owner && targetKey.owner) {
-      if (String(caller.owner) !== String(targetKey.owner)) {
-        return {
-          allowed: false,
-          code: 'CONFUSED_DEPUTY_BOUNDARY_VIOLATION',
-          reason: `Access Denied: Target key [${targetKey.name}] belongs to another tenant/owner domain`
-        };
-      }
+    // Unless global admin, enforce owner matching. A missing owner on either side is a refusal.
+    if (!hasGlobalGovernance && (!caller.owner || String(caller.owner) !== String(targetKey.owner))) {
+      return {
+        allowed: false,
+        code: 'CONFUSED_DEPUTY_BOUNDARY_VIOLATION',
+        reason: `Access Denied: Target key ${targetKeyId} belongs to another tenant/owner domain`
+      };
     }
 
     return {

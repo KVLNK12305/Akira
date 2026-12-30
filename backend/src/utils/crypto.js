@@ -72,7 +72,8 @@ export const deriveSigningKey = (masterKey, sequenceNumber) => {
 
 // 7. HASH-CHAINED AUDIT SIGNATURE
 // Signs: HMAC(derivedKey, previousHash + entryData)
-// This prevents truncation attacks — deleting any entry breaks the chain
+// Editing or removing an entry in the middle breaks the chain. Removal from the ends is caught by
+// the first-entry check below and by the signed head (auditWriter.js).
 export const signChainedData = (data, masterKey, previousHash, sequenceNumber) => {
   const derivedKey = deriveSigningKey(masterKey, sequenceNumber);
   const payload = JSON.stringify({ previousHash, ...data });
@@ -84,7 +85,8 @@ export const signChainedData = (data, masterKey, previousHash, sequenceNumber) =
 
 // 8. CHAIN VERIFICATION
 // Verifies the full audit chain integrity (called during export)
-export const verifyChain = (logs, masterKey) => {
+// Set `whole` when the list should start at the very first entry
+export const verifyChain = (logs, masterKey, { whole = false } = {}) => {
   const results = [];
   for (let i = 0; i < logs.length; i++) {
     const log = logs[i];
@@ -93,6 +95,11 @@ export const verifyChain = (logs, masterKey) => {
     // Check chain linkage
     if (log.previousHash !== expectedPrevHash) {
       results.push({ seq: log.sequenceNumber, valid: false, reason: 'CHAIN_BREAK' });
+      continue;
+    }
+
+    if (whole && i === 0 && log.sequenceNumber !== 0) {
+      results.push({ seq: log.sequenceNumber, valid: false, reason: 'SEQUENCE_GAP' });
       continue;
     }
 

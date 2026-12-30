@@ -1,5 +1,7 @@
 // Fail-fast validation for the secrets AKIRA cannot run safely without.
 
+import crypto from 'crypto';
+
 const HEX_256_BIT = /^[0-9a-f]{64}$/i;
 
 // Keys that have been published in this repository. Anyone can read them, so
@@ -23,6 +25,13 @@ export const getMasterKey = (env = process.env) => {
     throw new Error(`MASTER_KEY must be 64 hex characters (256 bits). ${HOW_TO_GENERATE}`);
   }
   return key;
+};
+
+// Machine tokens never share a signing key with people's sessions, even when TOKEN_SECRET is unset.
+export const getTokenSecret = (env = process.env) => {
+  if (env.TOKEN_SECRET) return env.TOKEN_SECRET;
+  if (!env.JWT_SECRET) throw new Error('JWT_SECRET is not set.');
+  return crypto.createHmac('sha256', env.JWT_SECRET).update('akira-machine-token').digest('hex');
 };
 
 // Called once at startup, before the server accepts traffic.

@@ -1,10 +1,14 @@
+import crypto from 'crypto';
 import User from '../models/User.js';
-import AuditLog from '../models/AuditLog.js';
 import argon2 from 'argon2';
 import jwt from 'jsonwebtoken';
 import { sendEmail } from '../utils/mailer.js';
 import { writeAuditLog } from '../utils/auditWriter.js';
 import { MfaError, answerChallenge, createChallenge, getSetup, renewEmailCode } from '../services/mfaService.js';
+
+const NO_ACCOUNT_HASH = await argon2.hash(crypto.randomBytes(32).toString('hex'));
+// Public: it is also in the frontend. A token issued to any other app must not work here.
+const GOOGLE_CLIENT_ID = '18571435798-8d935d3u3s4vqlg39gslfhr09oa3g6b5.apps.googleusercontent.com';
 
 const isDev = () => process.env.NODE_ENV !== 'production' && !process.env.RENDER;
 
@@ -31,8 +35,8 @@ const initiateMfa = (user, statusCode, res) => {
 };
 
 // Helper to set cookie and send response
-const sendTokenResponse = (user, statusCode, res, extra = {}) => {
-  const token = jwt.sign({ id: user._id, role: user.role }, process.env.JWT_SECRET, {
+export const sendTokenResponse = (user, statusCode, res, extra = {}) => {
+  const token = jwt.sign({ id: user._id, role: user.role, v: user.sessionVersion || 0 }, process.env.JWT_SECRET, {
     expiresIn: '1h'
   });
 
@@ -98,6 +102,7 @@ export const register = async (req, res) => {
     console.log(`User Registered! Initiating Identity Verification for: ${email}`);
     initiateMfa(newUser, 201, res);
   } catch (error) {
+    if (error.code === 11000) return res.status(400).json({ error: 'That username is taken' });
     console.error("Register Error:", error);
     res.status(500).json({ error: 'Registration failed' });
   }
@@ -106,13 +111,16 @@ export const register = async (req, res) => {
 // 2. LOGIN (With Fail-Safe)
 export const login = async (req, res) => {
   try {
-    const { email: rawEmail, password } = req.body;
+    const { email: rawEmail, password } = req.body || {};
     const email = String(rawEmail).toLowerCase();
     const user = await User.findOne({ email });
-    if (!user) return res.status(404).json({ error: 'Account not found. Please register.' });
 
-    const isMatch = await argon2.verify(user.passwordHash, password);
-    if (!isMatch) return res.status(401).json({ error: 'Invalid credentials' });
+    // Same work and same answer whether or not the account exists
+    const isMatch = await argon2.verify(user?.passwordHash || NO_ACCOUNT_HASH, String(password));
+    if (!user || !isMatch) {
+      await writeAuditLog({ action: 'LOGIN_FAILED', actorDisplay: email.slice(0, 100), ipAddress: req.ip });
+      return res.status(401).json({ error: 'The email or password is wrong' });
+    }
 
     console.log(`Login Authorized! Initiating Identity Verification for: ${email}`);
     initiateMfa(user, 200, res);
@@ -182,44 +190,29 @@ export const resendMFA = async (req, res) => {
 // 4. 🚀 GOOGLE ACCESS (Server-side Verified)
 export const googleAccess = async (req, res) => {
   try {
-    const { email: rawEmail, profilePicture, accessToken } = req.body;
-    if (!rawEmail) {
-      return res.status(400).json({ success: false, error: 'Email is required' });
+    const { accessToken, profilePicture: picture } = req.body || {};
+    if (typeof accessToken !== 'string' || !accessToken) {
+      return res.status(401).json({ success: false, error: 'Missing Google access token' });
     }
-    const email = String(rawEmail).toLowerCase(); // SECURITY FIX: NoSQL Injection Prevention
 
-    // 🛡️ SECURITY HARDENING (TIFAC CORE REQUIREMENT):
-    // Verify token with Google's userinfo endpoint
-    if (accessToken) {
-      try {
-        const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-          headers: { Authorization: `Bearer ${accessToken}` }
-        });
-        if (!userInfoRes.ok) {
-          return res.status(401).json({ success: false, error: 'Invalid Google OAuth Token' });
-        }
-        const googleData = await userInfoRes.json();
-        if (googleData.email.toLowerCase() !== email) {
-          return res.status(403).json({ success: false, error: 'OAuth Identity Mismatch: Spoofing attempt detected' });
-        }
-      } catch (verificationError) {
-        console.error("Google Server Verification Error:", verificationError);
-        if (process.env.NODE_ENV === 'production') {
-          return res.status(500).json({ success: false, error: 'Google OAuth Verification Engine Error' });
-        }
-      }
-    } else if (process.env.NODE_ENV === 'production') {
-      return res.status(401).json({ success: false, error: 'Missing OAuth Access Token for server-side verification' });
+    const infoRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(accessToken)}`);
+    const info = infoRes.ok ? await infoRes.json() : null;
+    if (!info?.email || info.aud !== (process.env.GOOGLE_CLIENT_ID || GOOGLE_CLIENT_ID) || String(info.email_verified) !== 'true') {
+      return res.status(401).json({ success: false, error: 'Google did not confirm this sign in' });
     }
+    // The address comes from Google, never from the request
+    const email = info.email.toLowerCase();
+    const profilePicture = typeof picture === 'string' && picture.startsWith('https://') ? picture : undefined;
 
     // A. Check if user exists
     let user = await User.findOne({ email });
 
     // B. If NOT exist, Create them (Auto-Register)
     if (!user) {
-      const username = email.split('@')[0];
+      const shortName = email.split('@')[0];
+      const username = await User.exists({ username: shortName }) ? email : shortName;
       // We set a random password because they will login via Google anyway
-      const randomPass = await argon2.hash(Math.random().toString(36));
+      const randomPass = await argon2.hash(crypto.randomBytes(32).toString('hex'));
 
       user = new User({
         username,

@@ -34,22 +34,20 @@ try {
   console.error("👉 Check if 'cargo build --release' was run in backend/native_core");
 }
 
+// Copies a string Rust allocated, then gives the memory back
+const takeString = (cString) => {
+  const copy = cString.toString();
+  rust.free_akira_key(cString.ptr);
+  return copy;
+};
+
 // 3. Export the Wrapper
 export const generateRustKey = () => {
   if (!rust) {
     throw new Error("Rust Engine is not loaded. Cannot generate high-entropy key.");
   }
 
-  // A. Call Rust
-  const rawKey = rust.generate_akira_key();
-  
-  // B. Convert C-String to JS String
-  const jsString = rawKey.toString(); 
-
-  // C. (Optional) Free memory if strictly needed, but safe to skip for short lab demo
-  // rust.free_akira_key(rawKey); 
-  
-  return jsString;
+  return takeString(rust.generate_akira_key());
 };
 
 export const secureAttest = (encryptedHex, ivHex, authTagHex, masterKeyHex, expectedFingerprintHex) => {
@@ -65,5 +63,5 @@ export const secureAttest = (encryptedHex, ivHex, authTagHex, masterKeyHex, expe
     Buffer.from(expectedFingerprintHex + '\0')
   );
 
-  return result.toString(); // "MATCH", "NO_MATCH", or "DECRYPT_FAILED"
+  return takeString(result); // "MATCH", "NO_MATCH", or "DECRYPT_FAILED"
 };

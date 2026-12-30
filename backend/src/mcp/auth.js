@@ -1,9 +1,8 @@
 import jwt from 'jsonwebtoken';
 import EphemeralToken from '../models/EphemeralToken.js';
 import APIKey from '../models/APIKey.js';
+import { getTokenSecret } from '../config/env.js';
 import { createFailClosedError } from './policies/failure-policy.js';
-
-const TOKEN_SECRET = process.env.TOKEN_SECRET || process.env.JWT_SECRET;
 
 /**
  * Validates an ephemeral JWT-SVID credential (§10).
@@ -26,7 +25,8 @@ export const authenticateSvidToken = async (tokenString) => {
 
   try {
     // 1. Verify JWT signature + expiration
-    const decoded = jwt.verify(cleanToken, TOKEN_SECRET, {
+    const decoded = jwt.verify(cleanToken, getTokenSecret(), {
+      algorithms: ['HS256'],
       issuer: 'akira-gateway',
       audience: 'akira-data-plane'
     });
@@ -46,8 +46,8 @@ export const authenticateSvidToken = async (tokenString) => {
     }
 
     // 3. Check Parent Key status (Quarantine / Active)
-    const parentKey = await APIKey.findById(tokenRecord.parentKey || decoded.sub);
-    if (!parentKey || !parentKey.isActive || parentKey.status === 'QUARANTINED') {
+    const parentKey = await APIKey.findById(tokenRecord.parentKey);
+    if (!parentKey || !parentKey.isActive || parentKey.status === 'QUARANTINED' || new Date() > new Date(parentKey.expiresAt)) {
       // Auto-revoke token if parent key was quarantined
       if (tokenRecord && !tokenRecord.revoked) {
         tokenRecord.revoked = true;
@@ -65,7 +65,7 @@ export const authenticateSvidToken = async (tokenString) => {
       jti: decoded.jti,
       name: parentKey.name,
       owner: parentKey.owner ? parentKey.owner.toString() : null,
-      scopes: decoded.scopes || [],
+      scopes: tokenRecord.scopes || [],
       riskScore: parentKey.riskScore || 0,
       status: parentKey.status,
       simulationEligible: parentKey.simulationEligible || false,

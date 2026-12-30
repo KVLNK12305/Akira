@@ -1,6 +1,6 @@
 import { TOOL_DEFINITIONS } from './policies/tool-policy.js';
 import { evaluateRiskAdaptivePolicy } from './policies/risk-policy.js';
-import { verifyCallerTargetAccess } from './confused-deputy.js';
+import { isGlobalGovernor, verifyCallerTargetAccess } from './confused-deputy.js';
 import { createFailClosedError } from './policies/failure-policy.js';
 
 /**
@@ -66,6 +66,9 @@ export const authorizeMcpRequest = async ({
         throw deputyErr;
       }
       queryConstraint = deputyCheck.queryConstraint || {};
+    } else if (!isGlobalGovernor(caller)) {
+      // No target named: the answer may only cover the caller's own tenant
+      queryConstraint = { owner: caller.owner };
     }
 
     return {

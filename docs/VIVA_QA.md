@@ -34,7 +34,7 @@ It wipes the decrypted key from Rust memory, so a later memory dump will not con
 
 The key is correct, so authentication passes. Behaviour gives it away: a new address (+35), a new client (+25), impossible travel (+45). Points add up, 50 is flagged and 75 is quarantined.
 
-*Follow-up: how could they avoid it?* Trade the key for a token once. Token requests are not scored today. They could also act during the ten-request learning period and teach the baseline their own habits.
+*Follow-up: how could they avoid it?* Copy the machine: same network, same client, same routes, small amounts. They could also act during the ten-request learning period and teach the baseline their own habits.
 
 ### 8. Is this AI?
 
@@ -42,7 +42,7 @@ No. It is a set of weighted rules compared with a learned baseline. That is a st
 
 ### 9. What is a confused deputy, and where is it in this project?
 
-A trusted program tricked into using its own authority for someone else. The MCP server can read every tenant's data, so it must check that the *caller* may see the target. `confused-deputy.js` does this for tools that name a key.
+A trusted program tricked into using its own authority for someone else. The MCP server can read every tenant's data, so it must check that the *caller* may see the target. `confused-deputy.js` does this for every tool call and resource read. A call that names no key only sees the caller's own machines.
 
 ### 10. Why wrap text returned to an AI agent as untrusted?
 
@@ -50,11 +50,11 @@ A model reads data and instructions in the same channel, so an attacker can put 
 
 ### 11. Fail open or fail closed?
 
-Closed for security decisions: if the check cannot run, deny. The price is availability, since a broken audit log can stop payments. Know the exception too: if the Rust module fails, attestation is treated as a match.
+Closed for security decisions: if the check cannot run, deny. The price is availability, since a broken audit log can stop payments. If the Rust module fails, AKIRA answers `503` and does not guess. It also does not quarantine the key, because the fault is on our side.
 
 ### 12. Does a hash chain make the log immutable?
 
-No, it makes some changes evident. Editing or removing an entry in the middle breaks the chain. Cutting off the end does not, because nothing says how long the chain should be. "Tamper-evident" is right. "Immutable" and "WORM" are not, because the database still allows writes.
+No, it makes some changes evident. Editing or removing an entry in the middle breaks the chain. Cutting off the end does not break any link, so AKIRA also keeps a signed record of the newest entry and compares it. Someone who holds `MASTER_KEY` can still forge both. "Tamper-evident" is right. "Immutable" and "WORM" are not, because the database still allows writes.
 
 ### 13. Is an emailed code real MFA?
 
@@ -62,4 +62,4 @@ Not under NIST SP 800-63B-4, which forbids email for out-of-band authentication.
 
 ### 14. Your token is stolen in transit. What limits the damage?
 
-Short life, narrow scopes, and revocation. What is missing is proof of possession, so within its life the token works for anyone.
+Short life, narrow scopes, and revocation. A new address also adds 25 points. What is missing is proof of possession, so within its life a careful thief can still use the token.

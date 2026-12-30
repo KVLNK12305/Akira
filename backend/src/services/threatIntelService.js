@@ -27,7 +27,7 @@ const IP_GEO_MAP = [
  * Resolves IP to Geolocation data.
  */
 export const getGeoLocation = (ip) => {
-  if (!ip) return { country: 'Unknown', city: 'Unknown', latitude: 0, longitude: 0 };
+  if (!ip) return { country: 'Unknown', city: 'Unknown' };
 
   const matched = IP_GEO_MAP.find(entry => ip.startsWith(entry.prefix));
   if (matched) {
@@ -39,17 +39,8 @@ export const getGeoLocation = (ip) => {
     };
   }
 
-  // Deterministic fallback based on IP hash
-  const hash = crypto.createHash('md5').update(ip).digest('hex');
-  const lat = ((parseInt(hash.substring(0, 4), 16) % 18000) / 100) - 90;
-  const lon = ((parseInt(hash.substring(4, 8), 16) % 36000) / 100) - 180;
-
-  return {
-    country: 'External Cloud',
-    city: 'Global Transit',
-    latitude: parseFloat(lat.toFixed(4)),
-    longitude: parseFloat(lon.toFixed(4))
-  };
+  // No location for unlisted addresses. A made-up one would report travel that never happened.
+  return { country: 'Unknown', city: 'Unknown' };
 };
 
 /**

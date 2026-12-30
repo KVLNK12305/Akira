@@ -1,5 +1,7 @@
 import AuditLog from '../models/AuditLog.js';
-import { signData, verifyChain } from '../utils/crypto.js';
+import { checkAuditChainIntegrity } from '../mcp/audit.js';
+import { getMasterKey } from '../config/env.js';
+import { signData } from '../utils/crypto.js';
 import { writeAuditLog } from '../utils/auditWriter.js';
 
 // @desc    Get all audit logs for the current user
@@ -29,9 +31,10 @@ export const exportLogs = async (req, res) => {
       .populate('actor', 'username email role')
       .sort({ sequenceNumber: 1 }); // Sort by sequence number for chain validation
 
-    // Verify chain integrity before export
-    const chainResults = verifyChain(allLogs, process.env.MASTER_KEY);
-    const brokenLinks = chainResults.filter(r => !r.valid);
+    // Always check the whole ledger. A filtered list has gaps that mean nothing.
+    const chain = await checkAuditChainIntegrity();
+    if (chain.error) throw new Error(chain.error);
+    const brokenLinks = chain.issues;
 
     // 2. Prepare the payload
     const payload = {
@@ -48,12 +51,8 @@ export const exportLogs = async (req, res) => {
       logs: allLogs
     };
 
-    if (!process.env.MASTER_KEY) {
-      throw new Error('FATAL: MASTER_KEY environment variable is missing for cryptographic signing');
-    }
-
     // 3. Sign the payload for integrity verification
-    const signature = signData(payload, process.env.MASTER_KEY);
+    const signature = signData(payload, getMasterKey());
 
     const report = {
       ...payload,
@@ -62,7 +61,7 @@ export const exportLogs = async (req, res) => {
     };
 
     // 4. Record this export event in the Audit Logs (Chain of Custody)
-    const exportFormat = req.query.format || 'JSON';
+    const exportFormat = ['pdf', 'json', 'base64'].includes(req.query.format) ? req.query.format : 'json';
     const exportLog = {
       action: `LOGS_EXPORTED_${exportFormat.toUpperCase()}`,
       actor: req.user._id,

@@ -87,6 +87,25 @@ const matchStep = (secret, code) => {
   return result.valid ? result.timeStep : null;
 };
 
+// Atomic, so one code works once even if it is submitted twice at the same moment.
+const claimCode = async (user, code) => {
+  const timeStep = matchStep(decrypt(user.mfaSecret, getMasterKey()), code);
+  if (timeStep === null) return false;
+  const claimed = await User.updateOne(
+    { _id: user._id, mfaLastStep: { $not: { $gte: timeStep } } },
+    { mfaLastStep: timeStep, mfaAttempts: 0 }
+  );
+  return claimed.modifiedCount === 1;
+};
+
+// For a signed-in user confirming a sensitive change
+export const verifySecondFactor = async (userId, code) => {
+  if (typeof code !== 'string') throw new MfaError(400, 'A code is required.');
+  const user = await spendAttempt(userId);
+  if (!user.mfaEnabled) throw new MfaError(400, 'Sign in again to set up your authenticator app first.');
+  return claimCode(user, code);
+};
+
 const newRecoveryCode = () =>
   Array.from({ length: 16 }, () => BASE32[crypto.randomInt(32)]).join('').match(/.{4}/g).join('-');
 
@@ -116,24 +135,19 @@ export const answerChallenge = async (id, code) => {
     // Only a recovery code may replace an authenticator that is already set up.
     const filter = challenge.replacing ? { _id: user._id } : { _id: user._id, mfaEnabled: { $ne: true } };
     const saved = await User.findOneAndUpdate(filter, {
+      ...(challenge.replacing && { $inc: { sessionVersion: 1 } }), // The lost phone may still be signed in
       mfaEnabled: true,
       mfaSecret: encrypt(challenge.secret, getMasterKey()),
       mfaLastStep: timeStep,
       mfaRecoveryCodes: recoveryCodes.map(recoveryHash),
       mfaAttempts: 0
-    });
+    }, { returnDocument: 'after' });
     if (!saved) throw new MfaError(409, 'An authenticator is already set up. Sign in again.');
-    return { user, recoveryCodes };
+    return { user: saved, recoveryCodes };
   }
 
-  const timeStep = matchStep(decrypt(user.mfaSecret, getMasterKey()), code);
-  if (timeStep !== null) {
-    // Atomic, so one code signs in once even if it is submitted twice at the same moment.
-    const claimed = await User.updateOne(
-      { _id: user._id, mfaLastStep: { $not: { $gte: timeStep } } },
-      { mfaLastStep: timeStep, mfaAttempts: 0 }
-    );
-    if (!claimed.modifiedCount) return rejected;
+  if (/^\d{6}$/.test(code)) {
+    if (!await claimCode(user, code)) return rejected;
     challenges.delete(id);
     return { user };
   }

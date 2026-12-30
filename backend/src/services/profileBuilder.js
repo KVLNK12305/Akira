@@ -27,7 +27,7 @@ export const updateNHIProfile = async ({
         apiKey: keyId,
         machineName,
         knownIPs: clientIP ? [clientIP] : [],
-        knownLocations: [currentGeo],
+        knownLocations: currentGeo.latitude === undefined ? [] : [currentGeo],
         lastLocation: { ...currentGeo, timestamp: now },
         knownDeviceFingerprints: [deviceFingerprint],
         knownEndpoints: [endpointKey],
@@ -67,7 +67,7 @@ export const updateNHIProfile = async ({
         Math.abs(l.latitude - currentGeo.latitude) < 8 &&
         Math.abs(l.longitude - currentGeo.longitude) < 8
       );
-      if (!hasGeoMatch && !profile.baselineEstablished) {
+      if (currentGeo.latitude !== undefined && !hasGeoMatch && !profile.baselineEstablished) {
         profile.knownLocations.push(currentGeo);
       }
 

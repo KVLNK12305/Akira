@@ -22,6 +22,9 @@ const UserSchema = new mongoose.Schema({
   mfaAttempts: { type: Number, default: 0 },
   mfaWindowEnds: { type: Date },
 
+  // Raising this signs out every existing session
+  sessionVersion: { type: Number, default: 0 },
+
   // 🖼️ PROFILE
   profilePicture: { type: String },
 

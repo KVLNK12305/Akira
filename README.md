@@ -19,10 +19,11 @@ A stolen API key looks exactly like a real one. AKIRA also checks whether the ca
 - Scopes for payments, refunds, ledger, data and MCP tools
 
 **For bad days**
-- Each root-key request is scored from 0 to 100 against that machine's own baseline
+- Every request, with a root key or a short-lived token, is scored from 0 to 100 against that machine's own baseline
 - At the critical score the key is quarantined, its tokens are revoked and administrators are emailed
+- Only an administrator can release a machine or change policies
 - Your own containment policies on top of the standard thresholds
-- An audit ledger where each entry is signed together with the one before
+- An audit ledger where each entry is signed together with the one before, plus a signed record of the newest entry
 
 **For AI agents**
 - Six tools over the Model Context Protocol, each with its own scope and rate limit
@@ -45,7 +46,7 @@ Scoring is a set of weighted rules, not a trained model, so every point has a na
 | Scope escalation | 35 | Concurrent sessions | 15 |
 | Stale token, high value | 35 | Time anomaly | 15 |
 | Credential aging | 30 | New identity | 5 |
-| Geo anomaly | 30 | | |
+| Geo anomaly | 30 | Token replay | 25 |
 | Device anomaly | 25 | | |
 
 From 25 a request is medium risk, from 50 it is flagged, and from 75 the machine is quarantined. That last line drops to 65 for high value scopes and 60 after repeated violations.
@@ -105,6 +106,7 @@ bun test_risk_engine.js
 bun test_brutal_framework.js
 bun test_sudo_logic.js
 bun test_mfa_login.js
+bun test_security_fixes.js  # local databases only, it empties the database first
 
 cd ../frontend && pnpm lint && pnpm build
 ```
@@ -125,12 +127,11 @@ cd ../frontend && pnpm lint && pnpm build
 | `GET` | `/api/auth/logout` | Revoke session cookies and clear tokens |
 | `PUT` | `/api/users/update-profile` | Update username and avatar URL |
 | `POST` | `/api/users/upload-avatar` | Upload profile image (JPEG/PNG, automated file check) |
-| `POST` | `/api/users/request-password-change` | Request password change verification OTP |
-| `POST` | `/api/users/confirm-password-change` | Verify OTP and update password |
+| `POST` | `/api/users/change-password` | New password plus an authenticator code. Signs out other sessions |
 | `GET` | `/api/users` | List platform user identities (Admin only) |
-| `PUT` | `/api/users/:id/role` | Transition user RBAC role |
+| `PUT` | `/api/users/:id/role` | Change a role (Admin only) |
 | `POST` | `/api/access/request` | Submit role elevation request |
-| `PUT` | `/api/access/request/:id` | Approve or reject role elevation request |
+| `PUT` | `/api/access/request/:id` | Approve or reject a role request (Admin only) |
 
 ### 2. Machine Credential Plane
 | Method | Endpoint | Description |
@@ -140,7 +141,7 @@ cd ../frontend && pnpm lint && pnpm build
 | `POST` | `/api/keys/:id/rotate` | Replace the secret |
 | `DELETE` | `/api/keys/:id` | Revoke and purge machine credential |
 | `POST` | `/api/v1/token/issue` | Trade a root key for a short-lived token |
-| `POST` | `/api/v1/token/revoke` | Revoke a short-lived token |
+| `POST` | `/api/v1/token/revoke` | Revoke a short-lived token (key owner or Admin) |
 | `POST` | `/api/v1/nhi-validate` | Walk a key through the handshake (Guardian Eye) |
 
 ### 3. Risk and containment
@@ -150,12 +151,12 @@ cd ../frontend && pnpm lint && pnpm build
 | `GET` | `/api/v1/risk/stats` | Totals, severity split and most frequent signals |
 | `GET` | `/api/v1/risk/profiles` | List all learned machine behavioral baselines |
 | `GET` | `/api/v1/risk/profile/:keyId` | Inspect behavioral baseline for a specific machine identity |
-| `POST` | `/api/v1/risk/containment/:keyId/quarantine` | Immediately quarantine machine identity (HTTP 403 enforcement) |
-| `POST` | `/api/v1/risk/containment/:keyId/release` | Release a machine from quarantine |
+| `POST` | `/api/v1/risk/containment/:keyId/quarantine` | Quarantine a machine (its owner or an Admin) |
+| `POST` | `/api/v1/risk/containment/:keyId/release` | Release a machine from quarantine (Admin only) |
 | `GET` | `/api/v1/policies` | List active containment policy rules |
-| `POST` | `/api/v1/policies` | Deploy new automated containment policy |
-| `PUT` | `/api/v1/policies/:id` | Enable or disable an automated containment policy |
-| `POST` | `/api/v1/risk/simulate-attack` | Run an attack drill against a machine |
+| `POST` | `/api/v1/policies` | Add a containment policy (Admin only) |
+| `PUT` | `/api/v1/policies/:id` | Change a containment policy (Admin only) |
+| `POST` | `/api/v1/risk/simulate-attack` | Run a drill on your own machine, if it was issued with drills allowed |
 
 ### 4. Protected Payment Infrastructure
 | Method | Endpoint | Required Scope | Description |
@@ -170,7 +171,7 @@ cd ../frontend && pnpm lint && pnpm build
 | :--- | :--- | :--- |
 | `POST` | `/api/v1/mcp` | JSON-RPC 2.0 endpoint |
 | `GET` | `/api/v1/mcp/tools` | Tool catalogue |
-| `GET` | `/api/v1/mcp/audit/verify-chain` | Recompute the audit chain |
+| `GET` | `/api/v1/mcp/audit/verify-chain` | Recompute the audit chain (needs sign-in) |
 
 A quarantined machine gets `403`. There is no `423` response.
 

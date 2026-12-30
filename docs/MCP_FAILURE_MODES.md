@@ -6,7 +6,7 @@ Default-deny applies not only to authentication and authorization policies, but 
 
 If a security or audit control cannot execute, the MCP operation is **DENIED**.
 
-One exception sits outside MCP: on the root-key path, a Rust module failure is treated as a match (`backend/src/middleware/apiKeyMiddleware.js:45`).
+The root-key path outside MCP follows the same rule: if the Rust module fails, the request gets a `503` and is not let through.
 
 ---
 
