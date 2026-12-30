@@ -7,7 +7,8 @@ const AuthContext = createContext();
 export const AuthProvider = ({ children }) => {
   // ⚡ STATE MANAGEMENT
   const [user, setUser] = useState(null);
-  const [tempEmail, setTempEmail] = useState(null);
+  // Survives a refresh, so a reload does not strand someone between password and code.
+  const [tempEmail, setTempEmail] = useState(() => sessionStorage.getItem('temp_email'));
   const [loading, setLoading] = useState(true);
 
   // 1. 🔄 REHYDRATE USER ON APP START
@@ -18,12 +19,10 @@ export const AuthProvider = ({ children }) => {
         const res = await api.get('/auth/me');
 
         if (res.data.success) {
-          console.log("✅ Secure Session Restored:", res.data.user.username);
           setUser(res.data.user);
         }
       } catch {
         // Not logged in or session expired - this is fine for initial load
-        console.log("ℹ️ No active secure session Found.");
       }
 
       setLoading(false);
@@ -40,7 +39,7 @@ export const AuthProvider = ({ children }) => {
 
       if (res.data.success) {
         setTempEmail(normalizedEmail); // Save email for MFA step
-        localStorage.setItem('temp_email', normalizedEmail);
+        sessionStorage.setItem('temp_email', normalizedEmail);
         return { success: true, requireMfa: true };
       }
     } catch (error) {
@@ -53,12 +52,11 @@ export const AuthProvider = ({ children }) => {
   const googleLogin = async (googleEmail, profilePicture, accessToken) => {
     try {
       const normalizedEmail = googleEmail.toLowerCase();
-      console.log(`🔍 Google Request for: ${normalizedEmail}`);
       const res = await api.post('/auth/google', { email: normalizedEmail, profilePicture, accessToken });
 
       if (res.data.success) {
         setTempEmail(normalizedEmail); // Save email for MFA step
-        localStorage.setItem('temp_email', normalizedEmail);
+        sessionStorage.setItem('temp_email', normalizedEmail);
         return { success: true, requireMfa: true };
       }
     } catch (error) {
@@ -75,6 +73,8 @@ export const AuthProvider = ({ children }) => {
     if (newToken) {
       localStorage.setItem('token', newToken);
     }
+    sessionStorage.removeItem('temp_email');
+    setTempEmail(null);
     setUser(newUser || newToken);
   };
 
@@ -88,6 +88,7 @@ export const AuthProvider = ({ children }) => {
     setUser(null);
     setTempEmail(null);
     localStorage.removeItem('token');
+    sessionStorage.removeItem('temp_email');
   };
 
   // 6. REGISTER
@@ -98,6 +99,7 @@ export const AuthProvider = ({ children }) => {
 
       if (res.data.success && res.data.requireMfa) {
         setTempEmail(normalizedEmail); // Save email for MFA step
+        sessionStorage.setItem('temp_email', normalizedEmail);
         return { success: true, requireMfa: true };
       }
 
@@ -120,7 +122,7 @@ export const AuthProvider = ({ children }) => {
       updateUser: (newData) => setUser(prev => ({ ...prev, ...newData }))
     }}>
       {/* 🛡️ THE GATEKEEPER: Don't render children until we know who you are */}
-      {!loading ? children : <div className="h-screen bg-slate-950 flex items-center justify-center text-emerald-500 font-mono tracking-tighter">Authenticating Identity...</div>}
+      {loading ? <div className="min-h-screen bg-page" /> : children}
     </AuthContext.Provider>
   );
 };

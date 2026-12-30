@@ -1,183 +1,80 @@
-import { useState, useEffect } from "react";
-import { Loader2, LogOut } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { OTPInput, REGEXP_ONLY_DIGITS } from "input-otp";
 import api from "../api/axios";
+import { AuthShell } from "../components/AuthShell";
+import { Button } from "../components/UI/kit";
 import { useAuth } from "../context/AuthContext";
+import { cn } from "../lib/cn";
 
-export function MFAView({ onVerify }) {
-  const { user, tempEmail, setAuthSuccess, logout } = useAuth();
+const LENGTH = 6;
 
-  const [code, setCode] = useState(["", "", "", "", "", ""]);
+export function MFAView() {
+  const { tempEmail, setAuthSuccess, logout } = useAuth();
+  const [code, setCode] = useState("");
   const [error, setError] = useState("");
-  const [isVerifying, setIsVerifying] = useState(false);
-  const [timeLeft, setTimeLeft] = useState(60);
-  const [isResending, setIsResending] = useState(false);
-
-  const targetEmail = user?.email || tempEmail || localStorage.getItem('temp_email');
+  const [busy, setBusy] = useState(false);
+  const [wait, setWait] = useState(60);
+  const input = useRef(null);
 
   useEffect(() => {
-    document.getElementById("otp-0")?.focus();
-    const timer = setInterval(() => {
-      setTimeLeft((prev) => (prev > 0 ? prev - 1 : 0));
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
+    if (!wait) return;
+    const timer = setTimeout(() => setWait(wait - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [wait]);
 
-  const formatTime = (seconds) => {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${mins}:${secs < 10 ? "0" : ""}${secs}`;
-  };
-
-  const handleChange = (index, value) => {
-    if (!/^\d*$/.test(value)) return;
-    const newCode = [...code];
-    newCode[index] = value.slice(-1);
-    setCode(newCode);
-
-    if (value && index < 5) {
-      document.getElementById(`otp-${index + 1}`)?.focus();
-    }
-
-    if (newCode.every(digit => digit !== "") && index === 5) {
-      handleVerify(newCode.join(""));
-    }
-  };
-
-  const handlePaste = (e) => {
-    e.preventDefault();
-    const pastedData = e.clipboardData.getData("text").trim();
-    if (/^\d{6}$/.test(pastedData)) {
-      const digits = pastedData.split("");
-      setCode(digits);
-      document.getElementById("otp-5")?.focus();
-      handleVerify(pastedData);
-    }
-  };
-
-  const handleVerify = async (fullCode) => {
-    setIsVerifying(true);
+  const verify = async (otp) => {
+    if (busy) return;
+    setBusy(true);
     setError("");
-
     try {
-      const res = await api.post('/auth/verify-mfa', {
-        email: targetEmail,
-        otp: fullCode
-      });
-
-      if (res.data.success) {
-        setAuthSuccess(res.data.token, res.data.user);
-        if (onVerify) onVerify();
-      }
-    } catch {
-      setError("Invalid code.");
-      setIsVerifying(false);
-      setCode(["", "", "", "", "", ""]);
-      document.getElementById("otp-0")?.focus();
+      const { data } = await api.post("/auth/verify-mfa", { email: tempEmail, otp });
+      setAuthSuccess(data.token, data.user);
+    } catch (err) {
+      setError(err.response?.data?.error || "The code could not be checked. Try again");
+      setCode("");
+      setBusy(false);
+      input.current?.focus();
     }
   };
 
-  const handleResend = async () => {
-    setIsResending(true);
+  const resend = async () => {
+    setError("");
     try {
-      await api.post('/auth/resend-mfa', { email: targetEmail });
-      setTimeLeft(60);
-      setError("");
-    } catch {
-      setError("Failed to resend code.");
-    } finally {
-      setIsResending(false);
+      await api.post("/auth/resend-mfa", { email: tempEmail });
+      setWait(60);
+    } catch (err) {
+      setError(err.response?.data?.error || "A new code could not be sent");
     }
   };
 
   return (
-    <div className="min-h-screen relative bg-[#02050e] flex items-center justify-center p-6 overflow-hidden font-sans selection:bg-white/20 selection:text-white">
-      
-      {/* Ultra-Minimal Background */}
-      <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-emerald-500/[0.04] rounded-full blur-[140px] mix-blend-screen"></div>
-        <div className="absolute bottom-10 right-10 w-[500px] h-[500px] bg-cyan-500/[0.03] rounded-full blur-[140px] mix-blend-screen"></div>
-        <div className="absolute inset-0 bg-[url('/noise.png')] opacity-[0.02] mix-blend-overlay"></div>
+    <AuthShell email={tempEmail} status={error ? "DENIED" : busy ? "SCANNING" : "LAST CALL"} tone={error ? "denied" : "boarding"} onHome={logout}>
+      <h1 className="text-[40px] leading-[1.05] heading">Last call for your code</h1>
+      <p className="mt-2 mb-8 text-[15px] leading-6 break-words text-ink-2">We sent six digits to {tempEmail}</p>
+      <form onSubmit={(e) => { e.preventDefault(); if (code.length === LENGTH) verify(code); }}>
+        <OTPInput
+          ref={input}
+          autoFocus
+          maxLength={LENGTH}
+          pattern={REGEXP_ONLY_DIGITS}
+          aria-label="Six digit code"
+          value={code}
+          onChange={(next) => !busy && setCode(next)}
+          onComplete={verify}
+          containerClassName="grid grid-cols-6 gap-2"
+          render={({ slots }) => slots.map((slot, i) => (
+            <span key={i} className={cn("flex h-14 items-center justify-center rounded-lg border bg-floor font-mono text-2xl transition-colors", slot.isActive ? "border-signal" : "border-line")}>
+              {slot.char ?? (slot.hasFakeCaret && <span className="h-6 w-px bg-ink" />)}
+            </span>
+          ))}
+        />
+        {error && <p role="alert" className="mt-4 text-sm text-deny">{error}</p>}
+        <Button type="submit" variant="primary" size="lg" className="mt-6 w-full text-[15px]" disabled={busy || code.length < LENGTH}>{busy ? "Checking" : "Verify"}</Button>
+      </form>
+      <div className="mt-6 flex justify-between gap-4">
+        <Button variant="quiet" size="sm" className="-ml-3 tabular-nums" onClick={resend} disabled={wait > 0}>{wait > 0 ? `Send again in ${wait} s` : "Send a new code"}</Button>
+        <Button variant="quiet" size="sm" className="-mr-3" onClick={logout}>Use another account</Button>
       </div>
-
-      <div className="w-full max-w-[420px] relative z-10 animate-fade-in">
-        <div className="rounded-[24px] p-8 sm:p-10 relative overflow-hidden backdrop-blur-3xl bg-white/[0.015] border border-white/[0.04] shadow-[0_24px_80px_-20px_rgba(0,0,0,1)]">
-
-          <div className="text-center mb-8">
-            <h2 className="text-2xl font-semibold text-white tracking-tight mb-2">
-              Authentication Code
-            </h2>
-            <p className="text-white/40 text-[14px]">
-              We sent a 6-digit code to <span className="text-white/80">{targetEmail}</span>
-            </p>
-          </div>
-
-          <div className="flex gap-2 sm:gap-3 justify-center mb-8" onPaste={handlePaste}>
-            {code.map((digit, idx) => (
-              <input
-                key={idx}
-                id={`otp-${idx}`}
-                type="text"
-                inputMode="numeric"
-                maxLength="1"
-                value={digit}
-                onChange={(e) => handleChange(idx, e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Backspace" && !code[idx] && idx > 0) {
-                    document.getElementById(`otp-${idx - 1}`)?.focus();
-                  }
-                }}
-                className={`w-12 h-14 sm:w-14 sm:h-16 bg-white/[0.03] text-center text-xl sm:text-2xl font-medium text-white rounded-xl outline-none transition-all duration-200 border ${
-                  error 
-                    ? 'border-rose-500/40 bg-rose-500/5' 
-                    : digit 
-                    ? 'border-white/20 bg-white/[0.05]' 
-                    : 'border-transparent focus:border-white/20 focus:bg-white/[0.05]'
-                }`}
-              />
-            ))}
-          </div>
-
-          {error && (
-            <div className="text-rose-400 text-center text-[13px] mb-6 animate-fade-in">
-              {error}
-            </div>
-          )}
-
-          <button
-            onClick={() => handleVerify(code.join(""))}
-            disabled={isVerifying || code.some(c => c === "")}
-            className="w-full bg-white text-black hover:bg-white/90 font-medium py-3.5 rounded-2xl transition-all duration-300 flex items-center justify-center gap-2 disabled:opacity-50 mt-2 text-[15px]"
-          >
-            {isVerifying ? (
-              <Loader2 className="animate-spin text-black" size={18} />
-            ) : (
-              "Verify Code"
-            )}
-          </button>
-
-          <div className="mt-8 text-center flex flex-col items-center justify-center gap-4">
-            <button
-              onClick={handleResend}
-              disabled={timeLeft > 0 || isResending}
-              className={`text-[14px] transition-colors ${
-                timeLeft === 0
-                  ? "text-white/70 hover:text-white"
-                  : "text-white/30 cursor-not-allowed"
-              }`}
-            >
-              {isResending ? "Sending..." : timeLeft === 0 ? "Resend Code" : `Resend code in ${formatTime(timeLeft)}`}
-            </button>
-            
-            <button
-              onClick={logout}
-              className="flex items-center gap-1.5 text-white/30 hover:text-white/60 text-[13px] transition-colors"
-            >
-              <LogOut size={14} /> Back to login
-            </button>
-          </div>
-
-        </div>
-      </div>
-    </div>
+    </AuthShell>
   );
 }
