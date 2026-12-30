@@ -3,12 +3,21 @@ import { createContext, useState, useContext, useEffect } from 'react';
 import api from '../api/axios';
 
 const AuthContext = createContext();
+const CHALLENGE = 'mfa_challenge';
+
+const readChallenge = () => {
+  try {
+    return JSON.parse(sessionStorage.getItem(CHALLENGE));
+  } catch {
+    return null;
+  }
+};
 
 export const AuthProvider = ({ children }) => {
   // ⚡ STATE MANAGEMENT
   const [user, setUser] = useState(null);
   // Survives a refresh, so a reload does not strand someone between password and code.
-  const [tempEmail, setTempEmail] = useState(() => sessionStorage.getItem('temp_email'));
+  const [challenge, setChallenge] = useState(readChallenge);
   const [loading, setLoading] = useState(true);
 
   // 1. 🔄 REHYDRATE USER ON APP START
@@ -31,6 +40,13 @@ export const AuthProvider = ({ children }) => {
     loadUser();
   }, []);
 
+  /** The sign-in waiting for a code: { email, id, step }, where step is "email", "enroll" or "totp". */
+  const saveChallenge = (next) => {
+    setChallenge(next);
+    if (next) sessionStorage.setItem(CHALLENGE, JSON.stringify(next));
+    else sessionStorage.removeItem(CHALLENGE);
+  };
+
   // 2. STANDARD LOGIN (Triggers OTP)
   const login = async (email, password) => {
     try {
@@ -38,8 +54,7 @@ export const AuthProvider = ({ children }) => {
       const res = await api.post('/auth/login', { email: normalizedEmail, password });
 
       if (res.data.success) {
-        setTempEmail(normalizedEmail); // Save email for MFA step
-        sessionStorage.setItem('temp_email', normalizedEmail);
+        saveChallenge({ email: normalizedEmail, id: res.data.challengeId, step: res.data.step });
         return { success: true, requireMfa: true };
       }
     } catch (error) {
@@ -55,8 +70,7 @@ export const AuthProvider = ({ children }) => {
       const res = await api.post('/auth/google', { email: normalizedEmail, profilePicture, accessToken });
 
       if (res.data.success) {
-        setTempEmail(normalizedEmail); // Save email for MFA step
-        sessionStorage.setItem('temp_email', normalizedEmail);
+        saveChallenge({ email: normalizedEmail, id: res.data.challengeId, step: res.data.step });
         return { success: true, requireMfa: true };
       }
     } catch (error) {
@@ -73,8 +87,7 @@ export const AuthProvider = ({ children }) => {
     if (newToken) {
       localStorage.setItem('token', newToken);
     }
-    sessionStorage.removeItem('temp_email');
-    setTempEmail(null);
+    saveChallenge(null);
     setUser(newUser || newToken);
   };
 
@@ -86,9 +99,8 @@ export const AuthProvider = ({ children }) => {
       console.error("Logout failed:", err);
     }
     setUser(null);
-    setTempEmail(null);
+    saveChallenge(null);
     localStorage.removeItem('token');
-    sessionStorage.removeItem('temp_email');
   };
 
   // 6. REGISTER
@@ -98,8 +110,7 @@ export const AuthProvider = ({ children }) => {
       const res = await api.post('/auth/register', { username, email: normalizedEmail, password, role });
 
       if (res.data.success && res.data.requireMfa) {
-        setTempEmail(normalizedEmail); // Save email for MFA step
-        sessionStorage.setItem('temp_email', normalizedEmail);
+        saveChallenge({ email: normalizedEmail, id: res.data.challengeId, step: res.data.step });
         return { success: true, requireMfa: true };
       }
 
@@ -112,7 +123,8 @@ export const AuthProvider = ({ children }) => {
   return (
     <AuthContext.Provider value={{
       user,
-      tempEmail,
+      challenge,
+      setStep: (step) => saveChallenge({ ...challenge, step }),
       loading,
       login,
       googleLogin,

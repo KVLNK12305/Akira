@@ -1,3 +1,4 @@
+import APIKey from '../../models/APIKey.js';
 import { getRiskScoreByKeyId, getRiskEvents } from '../../services/nhiService.js';
 import { validateRiskScoreInput, validateRiskEventsInput } from '../schemas/risk.schema.js';
 import { createFailClosedError } from '../policies/failure-policy.js';
@@ -29,16 +30,17 @@ export const handleGetRiskEvents = async (rawArgs, context = {}) => {
   const validated = validateRiskEventsInput(rawArgs);
 
   const filter = {};
+  // Fail closed: without a named key, someone must have decided whose events these are
+  if (!validated.keyId && !context.queryConstraint) throw createFailClosedError('POLICY_EVALUATION');
   if (validated.keyId) filter.apiKey = validated.keyId;
   if (validated.level) filter.riskLevel = validated.level;
   if (validated.action) filter.action = validated.action;
 
-  // Merge confused-deputy query constraints if applicable
-  if (context.queryConstraint?.owner) {
-    // Caller is scoped to a specific owner
-  }
-
   try {
+    if (!validated.keyId && 'owner' in context.queryConstraint) {
+      filter.apiKey = { $in: await APIKey.find({ owner: context.queryConstraint.owner }).distinct('_id') };
+    }
+
     const results = await getRiskEvents({
       filter,
       limit: validated.limit,

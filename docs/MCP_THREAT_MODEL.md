@@ -9,7 +9,7 @@
 | **Session Replay / Hijacking** | Spoofing | Critical | Ephemeral SVID re-validation per invocation + immutable session binding. |
 | **Simulation on Production Workloads** | Denial of Service | Critical | `simulationEligible: true` strict database guardrail. |
 | **Interface Probing & Abuse** | Information Disclosure | Medium | `rate-limit.js` closed-loop feedback raising caller's live risk score. |
-| **Audit Ledger Tampering** | Repudiation | Critical | HMAC hash chain with sequence numbers. Detects edits and gaps by anyone without `MASTER_KEY`. Does not detect a truncated end. |
+| **Audit Ledger Tampering** | Repudiation | Critical | HMAC hash chain with sequence numbers. Detects edits and gaps by anyone without `MASTER_KEY`. A signed record of the newest entry shows when the end is cut off. |
 
 ---
 

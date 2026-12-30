@@ -55,7 +55,7 @@ The fundamental tenet is:
 | **Session Manager** | `backend/src/mcp/session.js` | Binds connection to verified SVID; re-verifies SVID on **every single tool invocation**; prevents mid-session identity switching. |
 | **Authentication** | `backend/src/mcp/auth.js` | Validates JWT-SVID signature, expiration, database revocation status in `EphemeralToken`, and parent key quarantine. |
 | **Authorization** | `backend/src/mcp/authorization.js` | Evaluates least-privilege scopes, risk-adaptive thresholds, and confused-deputy constraints. |
-| **Confused-Deputy Scoper** | `backend/src/mcp/confused-deputy.js` | Prevents a tool call that names a key from reaching outside the caller's owner boundary. Calls without a `keyId`, and `resources/read`, are not covered yet. |
+| **Confused-Deputy Scoper** | `backend/src/mcp/confused-deputy.js` | Keeps every tool call and resource read inside the caller's owner boundary. Calls without a `keyId` only return the caller's own machines. |
 | **Rate Limiter & Abuse Feedback** | `backend/src/mcp/rate-limit.js` | Tiered in-memory sliding window; automatically reports repeated denials as `SCOPE_ESCALATION` or `VELOCITY_SPIKE` to Risk Engine. |
 | **Prompt Injection Guard** | `backend/src/mcp/injection-guard.js` | Wraps untrusted free-text with `{ _untrusted: true, value: "..." }`; truncates strings > 500 chars; strips sensitive fields. |
 | **Audit Writer** | `backend/src/mcp/audit.js` | Synchronous, blocking, fail-closed audit logger using an HMAC hash chain with per-entry HKDF keys. Not forward-secure: every key derives from `MASTER_KEY`. |

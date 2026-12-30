@@ -43,22 +43,19 @@ const AuditLogSchema = new mongoose.Schema({
   // Monotonic sequence number (detects deletions)
   sequenceNumber: {
     type: Number,
-    required: true,
-    index: true
+    required: true
   }
-});
+}, { minimize: false }); // Keep empty objects, because they are part of what was signed
 
-// 🛡️ SECURITY FEATURE: IMMUTABILITY
-// This middleware blocks anyone from updating/editing a log after creation.
-// "Audit Logs must be Write-Once, Read-Many (WORM)"
-AuditLogSchema.pre('findOneAndUpdate', function (next) {
-  const err = new Error('⚠️ SECURITY VIOLATION: Audit Logs are immutable.');
-  next(err);
-});
+AuditLogSchema.index({ sequenceNumber: 1 }, { unique: true, name: 'sequenceNumber_unique' });
 
-AuditLogSchema.pre('updateOne', function (next) {
-  const err = new Error('⚠️ SECURITY VIOLATION: Audit Logsu are immutable.');
-  next(err);
-});
+// Append-only from application code. Someone with database access can still edit entries,
+// which is what the hash chain is there to reveal.
+const refuse = () => { throw new Error('Audit logs are append-only.'); };
+AuditLogSchema.pre([
+  'updateOne', 'updateMany', 'replaceOne', 'findOneAndUpdate', 'findOneAndReplace',
+  'deleteOne', 'deleteMany', 'findOneAndDelete'
+], { query: true, document: true }, refuse);
+AuditLogSchema.pre('save', function () { if (!this.isNew) refuse(); });
 
 export default mongoose.model('AuditLog', AuditLogSchema);

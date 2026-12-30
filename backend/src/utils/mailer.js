@@ -1,6 +1,9 @@
 import { Resend } from 'resend';
 import nodemailer from 'nodemailer';
 
+// Names and reasons in our emails are typed by users
+export const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
 // NOTE: Do NOT initialize clients at module top-level!
 // ES module imports are evaluated BEFORE dotenv.config() runs in index.js,
 // so process.env.* would be undefined here. All env reads are lazy (inside sendEmail).
@@ -45,7 +48,8 @@ export const sendEmail = async ({ to, subject, text, html }) => {
   // 1. BREVO HTTP API (Works for ANY recipient email address without domain verification)
   if (process.env.BREVO_API_KEY) {
     try {
-      const senderEmail = process.env.BREVO_SENDER_EMAIL || 'kls2edmentre@gmail.com';
+      const senderEmail = process.env.BREVO_SENDER_EMAIL;
+      if (!senderEmail) throw new Error('BREVO_SENDER_EMAIL is not set.');
       const senderName = 'AKIRA Security';
       const recipients = (Array.isArray(to) ? to : [to]).map(e => ({ email: e }));
 

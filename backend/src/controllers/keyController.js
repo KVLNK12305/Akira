@@ -1,21 +1,31 @@
 import APIKey from '../models/APIKey.js';
-import AuditLog from '../models/AuditLog.js';
-import { generateAPIKey, encrypt, decrypt, hashFingerprint } from '../utils/crypto.js';
+import { massRevokeTokens } from '../services/containmentService.js';
+import { getMasterKey } from '../config/env.js';
+import { generateAPIKey, encrypt, hashFingerprint } from '../utils/crypto.js';
 import { generateRustKey } from '../utils/rustEngine.js'; // Import Entropy Engine
 import { writeAuditLog } from '../utils/auditWriter.js';
+
+const SCOPES = APIKey.schema.path('scopes').embeddedSchemaType.enumValues;
 
 // @desc    Generate a new API Key (Standard Node.js)
 // @route   POST /keys/generate
 export const generateKey = async (req, res) => {
   try {
-    const { name, scopes } = req.body;
+    const { name, scopes, simulationEligible } = req.body || {};
+    // Names reach emails, logs and AI agents, so they stay plain
+    if (typeof name !== 'string' || !/^[\w][\w .:-]{0,59}$/.test(name)) {
+      return res.status(400).json({ error: 'Use 1 to 60 letters, numbers, spaces, dots, colons, dashes or underscores for the name.' });
+    }
+    if (scopes !== undefined && !(Array.isArray(scopes) && scopes.every((s) => SCOPES.includes(s)))) {
+      return res.status(400).json({ error: 'Unknown scope.' });
+    }
     const userId = req.user.id;
 
     // 1. GENERATE (Rubric: Key Gen)
     const rawKey = generateAPIKey();
 
     // 2. ENCRYPT (AES-256-GCM)
-    const encryptedData = encrypt(rawKey, process.env.MASTER_KEY);
+    const encryptedData = encrypt(rawKey, getMasterKey());
     const [iv, authTag, encryptedKey] = encryptedData.split(':');
 
     // 3. FINGERPRINT (Rubric: Hashing)
@@ -30,6 +40,7 @@ export const generateKey = async (req, res) => {
       authTag,
       keyFingerprint: fingerprint,
       scopes: scopes || ['read:data'],
+      simulationEligible: simulationEligible === true,
       expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) // 30 days
     });
 
@@ -84,7 +95,7 @@ export const rotateKey = async (req, res) => {
     }
 
     // 3. Encrypt & Hash (AES-256-GCM)
-    const encryptedData = encrypt(newRawKey, process.env.MASTER_KEY);
+    const encryptedData = encrypt(newRawKey, getMasterKey());
     const [iv, authTag, encryptedKey] = encryptedData.split(':');
     const fingerprint = hashFingerprint(newRawKey);
 
@@ -95,6 +106,8 @@ export const rotateKey = async (req, res) => {
     oldKey.keyFingerprint = fingerprint;
     oldKey.expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // Reset Expiry
     await oldKey.save();
+    // Tokens bought with the old secret go with it
+    await massRevokeTokens(id, { id: userId, username: req.user.username });
 
     // 5. Audit Log
     const logEntry = {
@@ -139,6 +152,7 @@ export const getMyKeys = async (req, res) => {
       scopes: k.scopes,
       status: k.status || (k.isActive ? 'ACTIVE' : 'REVOKED'),
       riskScore: k.riskScore || 0,
+      simulationEligible: !!k.simulationEligible,
       quarantinedAt: k.quarantinedAt,
       quarantineReason: k.quarantineReason,
       createdAt: k.createdAt
@@ -165,6 +179,7 @@ export const deleteKey = async (req, res) => {
       return res.status(403).json({ error: "Unauthorized" });
     }
 
+    await massRevokeTokens(id, { id: userId, username: req.user.username });
     await key.deleteOne();
 
     const logEntry = {

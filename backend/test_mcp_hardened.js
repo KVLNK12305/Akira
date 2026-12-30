@@ -12,12 +12,14 @@ import AuditLog from './src/models/AuditLog.js';
 
 import { dispatchMcpRequest } from './src/mcp/server.js';
 import { checkAuditChainIntegrity } from './src/mcp/audit.js';
+import { getTokenSecret } from './src/config/env.js';
 import { generateAPIKey, encrypt, hashFingerprint } from './src/utils/crypto.js';
 
 dotenv.config();
 
 const MASTER_KEY = (process.env.MASTER_KEY ||= '8f4b2e1c9d0a3f5b7e6d8c1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c');
-const TOKEN_SECRET = process.env.TOKEN_SECRET || process.env.JWT_SECRET || 'akira_super_secret_test_key_12345';
+process.env.JWT_SECRET ||= 'akira_super_secret_test_key_12345';
+const TOKEN_SECRET = getTokenSecret();
 
 let testUser;
 let testCallerKey;

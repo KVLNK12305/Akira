@@ -7,7 +7,7 @@ In accordance with strict application security principles, this document provide
 ## 1. Transport Layer Binding: JWT-SVID vs. Native mTLS Socket
 
 - **Current Implementation (V1)**: The MCP session is bound to an ephemeral, cryptographically signed JWT-SVID. The token's signature, expiry, database revocation status, and parent key status are re-verified on **every single tool invocation** (no connection caching).
-- **V1 Limitation**: Client cert-based mutual TLS (mTLS) termination where the client's X.509 certificate is bound directly to the TCP socket is not yet implemented at the Bun HTTP server layer. An attacker who steals an in-flight ephemeral token before it expires (5 minutes by default, 1 hour at most) can use it from any address. The client IP is recorded and not compared.
+- **V1 Limitation**: Client cert-based mutual TLS (mTLS) termination where the client's X.509 certificate is bound directly to the TCP socket is not yet implemented at the Bun HTTP server layer. An attacker who steals an in-flight ephemeral token before it expires (5 minutes by default, 1 hour at most) can still use it. Outside MCP, a new address adds 25 points (`TOKEN_REPLAY`) but does not block the request by itself. MCP calls do not compare addresses.
 - **V2 Roadmap**: Implement mTLS socket peer-certificate extraction via Envoy or NGINX ingress.
 
 ---
@@ -45,7 +45,7 @@ In accordance with strict application security principles, this document provide
 ## 6. Threat Intelligence Coverage
 
 - **Current Implementation (V1)**: Geolocation and IP reputation use a small table built into the code.
-- **V1 Limitation**: Addresses outside that table get default values, so geographic signals only fire for the ranges it lists.
+- **V1 Limitation**: Addresses outside that table have no location, so geographic signals only fire for the ranges it lists.
 
 ---
 

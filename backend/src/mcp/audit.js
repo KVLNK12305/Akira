@@ -1,4 +1,4 @@
-import { writeAuditLog } from '../utils/auditWriter.js';
+import { readAuditHead, writeAuditLog } from '../utils/auditWriter.js';
 import AuditLog from '../models/AuditLog.js';
 import { verifyChain } from '../utils/crypto.js';
 import { getMasterKey } from '../config/env.js';
@@ -59,19 +59,22 @@ export const recordMcpAuditEvent = async ({
  */
 export const checkAuditChainIntegrity = async ({ startSeq = 0, limit } = {}) => {
   try {
+    const whole = startSeq === 0 && !limit;
+    // Read before the entries, so a write in between cannot look like a missing entry
+    const head = whole ? await readAuditHead() : null;
     const query = { sequenceNumber: { $gte: startSeq } };
     let q = AuditLog.find(query).sort({ sequenceNumber: 1 });
     if (limit) q = q.limit(limit);
     const logs = await q.lean();
 
-    if (logs.length === 0) {
-      return { valid: true, count: 0, issues: [] };
+    const invalidIssues = verifyChain(logs, getMasterKey(), { whole }).filter(i => !i.valid);
+    const lastSeq = logs.at(-1)?.sequenceNumber ?? -1;
+    if (whole && logs.length && !head) {
+      invalidIssues.push({ seq: lastSeq, valid: false, reason: 'HEAD_MISSING' });
+    } else if (head && (!head.genuine || head.sequenceNumber > lastSeq
+      || logs.find(l => l.sequenceNumber === head.sequenceNumber)?.integritySignature !== head.signature)) {
+      invalidIssues.push({ seq: lastSeq, valid: false, reason: head.genuine ? 'TRUNCATED' : 'HEAD_FORGED' });
     }
-
-    const masterKey = getMasterKey();
-    const issues = verifyChain(logs, masterKey);
-
-    const invalidIssues = issues.filter(i => !i.valid);
     const isValid = invalidIssues.length === 0;
 
     return {

@@ -34,7 +34,7 @@ A bearer token works for anyone who copies it. The IETF [WIMSE group](https://da
 
 [SP 800-63-4](https://csrc.nist.gov/pubs/sp/800/63/4/final) became final in July 2025. The README used to claim compliance with 800-63-2, which was [withdrawn in June 2017](https://csrc.nist.gov/pubs/sp/800/63/2/final).
 
-One rule matters most here: [email must not be used for out-of-band authentication](https://pages.nist.gov/800-63-4/sp800-63b.html). An emailed code therefore does not count as a second factor. AAL2 must also offer a phishing-resistant option, which in practice means passkeys.
+One rule matters most here: [email must not be used for out-of-band authentication](https://pages.nist.gov/800-63-4/sp800-63b.html). An emailed code therefore does not count as a second factor, so AKIRA uses authenticator-app codes and emails a code only to confirm a new account's inbox. AAL2 must also offer a phishing-resistant option, which in practice means passkeys.
 
 ### AI agents: MCP
 
@@ -58,7 +58,7 @@ The list is the [2025 edition](https://owasp.org/projects/non-human-identities-t
 | Risk | AKIRA today | Gap |
 |---|---|---|
 | NHI1 Improper offboarding | **Partial.** Keys expire after 30 days and can be deleted | No unused-key report, no owner review |
-| NHI2 Secret leakage | **Partial.** AES-256-GCM at rest, shown once, breach list | Sign-in codes are logged. No scanning for leaked keys |
+| NHI2 Secret leakage | **Partial.** AES-256-GCM at rest, shown once, breach list | No scanning for leaked keys |
 | NHI3 Vulnerable third-party NHI | **Not covered** | Third-party keys look the same as internal ones |
 | NHI4 Insecure authentication | **Partial.** Root key traded for a short-lived token | Bearer tokens, symmetric signing, no proof of possession |
 | NHI5 Overprivileged NHI | **Partial.** Scopes, narrowing at issue, scope matrix in the console | Nothing compares granted scopes with used ones |
@@ -74,20 +74,20 @@ The list is the [2025 edition](https://owasp.org/projects/non-human-identities-t
 |---|---|---|
 | NIST SP 800-38D (AES-GCM) | Follows the main points | 96-bit random IV and 128-bit tag |
 | RFC 9106 (Argon2id) | Follows | Library defaults: 64 MiB, 3 passes, 4 lanes |
-| NIST SP 800-63B-4 AAL2 | Does not meet | Emailed codes, no phishing-resistant option |
+| NIST SP 800-63B-4 AAL2 | Does not meet | Authenticator-app codes, no phishing-resistant option |
 | SPIFFE JWT-SVID | Does not meet | Algorithm and subject |
 | MCP 2026-07-28 | Does not meet | Older revision, shared audience, session-based |
 | RFC 8705 (mTLS-bound tokens) | Not implemented | Previously claimed in the UI. The claim is removed |
 
 ## What to build, in order
 
-1. **Close the open access-control holes.** No standard helps while these remain.
+1. **Close the open access-control holes.** Done on 30 December 2026. `backend/test_security_fixes.js` replays each attack.
 2. **Separate audiences.** Issue tokens for either `akira-mcp` or `akira-data-plane` and check it at each door. Small change, real gain.
 3. **Asymmetric signing and SPIFFE names.** Sign with `ES256`, publish a key set, and set `sub` to `spiffe://<trust-domain>/nhi/<id>`. This makes the SVID claim true.
 4. **Passkeys for operators.** Keep email for recovery notices only.
-5. **Score token traffic.** Today only root-key requests are scored, so exchanging a stolen key once avoids the sentinel for up to an hour.
+5. **Score token traffic.** Done. Exchanging a key and using the token are both scored, and a token used from a new address gets extra points.
 6. **Proof of possession.** Use DPoP ([RFC 9449](https://www.rfc-editor.org/rfc/rfc9449)) now, or WIMSE when it settles.
-7. **Anchor the ledger outside.** Publish the latest signature regularly to storage AKIRA cannot rewrite. This exposes both rewriting and truncation.
+7. **Anchor the ledger outside.** Publish the latest signature regularly to storage AKIRA cannot rewrite. Partly done: a signed record of the newest entry exposes truncation, and production prints each signature to the host's logs. Rewriting by someone with `MASTER_KEY` only shows when those logs are compared.
 8. **Report unused scopes.** The baseline already learns what each machine uses, so comparing it with what was granted is cheap. That answers NHI5 better than most products do.
 
 ## Limits of this review

@@ -55,7 +55,7 @@ $$\text{Authorization} = \text{SVID Identity} + \text{MCP Scope} + \text{Tool Ri
 
 ## 4. Closed-Loop Risk Feedback Mechanism
 
-Denied tool calls and rate-limit breaches raise the caller's own risk score. Schema validation failures and `resources/read` do not:
+Denied tool calls, denied resource reads and rate-limit breaches raise the caller's own risk score. Schema validation failures do not:
 
 ```text
 AI Agent sends unauthorized tool call

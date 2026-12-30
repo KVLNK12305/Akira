@@ -52,7 +52,7 @@ export default function LoginView({ onHome }) {
     <AuthShell name={creating ? form.username : ""} email={form.email} status={error ? "DENIED" : busy ? "SCANNING" : creating ? "APPLYING" : "CHECK IN"} tone={error ? "denied" : busy ? "boarding" : ""} onHome={onHome}>
       <h1 className="text-[40px] leading-[1.05] heading">{creating ? "Apply for your papers" : "Anything to declare?"}</h1>
       <p className="mt-2 mb-8 text-[15px] leading-6 text-ink-2">
-        {creating ? "New accounts start as developers. An administrator can change that." : "Start with const email and const password. We will send a six digit code to finish."}
+        {creating ? "New accounts start as developers. An administrator can change that." : "Start with const email and const password. Your authenticator app has the last word."}
       </p>
       <form onSubmit={submit} className="space-y-5">
         {creating && (

@@ -21,7 +21,7 @@ export default function ProfileView({ onBack, onLogout }) {
         <h1 className="mt-6 text-[28px] leading-tight heading">Your account</h1>
         <div className="mt-8 space-y-6">
           <Identity user={user} updateUser={updateUser} notify={notify} fail={fail} />
-          <Password notify={notify} fail={fail} email={user?.email} />
+          <Password notify={notify} fail={fail} />
           <Panel>
             <div className="flex flex-wrap items-center justify-between gap-4 p-5">
               <p className="text-sm text-ink-2">Signing out ends the session on this browser</p>
@@ -30,7 +30,7 @@ export default function ProfileView({ onBack, onLogout }) {
           </Panel>
         </div>
       </div>
-      {leaving && <ConfirmModal title="Sign out" message="You will need a new verification code to get back in." confirmLabel="Sign out" onConfirm={onLogout} onCancel={() => setLeaving(false)} />}
+      {leaving && <ConfirmModal title="Sign out" message="You will need a code from your authenticator app to get back in." confirmLabel="Sign out" onConfirm={onLogout} onCancel={() => setLeaving(false)} />}
       <Toasts />
     </div>
   );
@@ -95,47 +95,36 @@ function Identity({ user, updateUser, notify, fail }) {
   );
 }
 
-function Password({ notify, fail, email }) {
+function Password({ notify, fail }) {
+  const { setAuthSuccess } = useAuth();
   const [password, setPassword] = useState("");
-  const [otp, setOtp] = useState("");
-  const [sent, setSent] = useState(false);
+  const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
 
   const submit = async (e) => {
     e.preventDefault();
     setBusy(true);
     try {
-      if (!sent) {
-        await api.post("/users/request-password-change");
-        setSent(true);
-        notify("Code sent to your email");
-      } else {
-        await api.post("/users/confirm-password-change", { otp, newPassword: password });
-        setSent(false);
-        setPassword("");
-        setOtp("");
-        notify("Password changed");
-      }
+      const { data } = await api.post("/users/change-password", { code, newPassword: password });
+      setAuthSuccess(data.token, data.user); // The old session ended with the old password
+      setPassword("");
+      notify("Password changed. Other browsers are signed out");
     } catch (err) {
       fail(err, "The password could not be changed");
     }
+    setCode("");
     setBusy(false);
   };
 
   return (
-    <Panel title="Password" note={sent ? `Enter the code we sent to ${email}` : "Changing it takes a code from your email"}>
+    <Panel title="Password" note="Changing it signs out every other browser">
       <form onSubmit={submit} className="space-y-5 p-5">
-        <Field label="New password"><PasswordInput required autoComplete="new-password" value={password} onChange={setPassword} disabled={sent} /></Field>
+        <Field label="New password"><PasswordInput required autoComplete="new-password" value={password} onChange={setPassword} /></Field>
         <PasswordRules value={password} />
-        {sent && (
-          <Field label="Six digit code">
-            <input required autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} className={inputClass} />
-          </Field>
-        )}
-        <div className="flex gap-2">
-          <Button type="submit" variant="primary" disabled={busy || !isStrong(password) || (sent && otp.length < 6)}>{sent ? "Change password" : "Send code"}</Button>
-          {sent && <Button variant="quiet" onClick={() => { setSent(false); setOtp(""); }}>Start over</Button>}
-        </div>
+        <Field label="Code from your authenticator app">
+          <input required inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} className={inputClass} />
+        </Field>
+        <Button type="submit" variant="primary" disabled={busy || !isStrong(password) || code.length < 6}>Change password</Button>
       </form>
     </Panel>
   );

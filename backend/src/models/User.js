@@ -15,8 +15,15 @@ const UserSchema = new mongoose.Schema({
   },
 
   // 🔐 MFA (Rubric Item)
-  mfaSecret: { type: String },
   mfaEnabled: { type: Boolean, default: false },
+  mfaSecret: { type: String, select: false }, // AES-256-GCM under MASTER_KEY
+  mfaRecoveryCodes: { type: [String], select: false }, // SHA-256, one use each
+  mfaLastStep: { type: Number, select: false }, // Last accepted time step, blocks replay
+  mfaAttempts: { type: Number, default: 0 },
+  mfaWindowEnds: { type: Date },
+
+  // Raising this signs out every existing session
+  sessionVersion: { type: Number, default: 0 },
 
   // 🖼️ PROFILE
   profilePicture: { type: String },

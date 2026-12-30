@@ -11,7 +11,7 @@ const FORMATS = [
   ["json", "JSON", "Every field, with a signature over the whole export"],
   ["base64", "Base64", "The same JSON, encoded for transport. Not encrypted"],
 ];
-const REASONS = { SIGNATURE_MISMATCH: "its signature does not match its contents", CHAIN_BREAK: "it does not link to the entry before it", SEQUENCE_GAP: "an entry before it is missing" };
+const REASONS = { SIGNATURE_MISMATCH: "its signature does not match its contents", CHAIN_BREAK: "it does not link to the entry before it", SEQUENCE_GAP: "an entry before it is missing", TRUNCATED: "newer entries have been removed", HEAD_MISSING: "the signed record of the newest entry is gone", HEAD_FORGED: "the signed record of the newest entry was altered" };
 const isDenial = (action = "") => /DENIED|QUARANTINED|FAILED|BLOCKED/.test(action);
 
 export function LedgerPanel({ logs, notify, onRefresh }) {

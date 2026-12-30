@@ -15,7 +15,7 @@ const SECTIONS = [["events", "Inspections"], ["drill", "Attack drill"], ["baseli
 const FIRST = 12;
 const LEVELS = [["critical", "Critical", "bg-deny"], ["high", "High", "bg-hold"], ["medium", "Medium", "bg-ink-3"], ["low", "Low", "bg-slate-700"]];
 
-export function ThreatIntelView({ user, keys, notify, confirm, onRefresh }) {
+export function ThreatIntelView({ user, isAdmin, keys, notify, confirm, onRefresh }) {
   const [section, setSection] = useState("events");
   const [data, setData] = useState(null);
   const [failed, setFailed] = useState(false);
@@ -74,10 +74,10 @@ export function ThreatIntelView({ user, keys, notify, confirm, onRefresh }) {
             <Tabs.Indicator className="absolute bottom-0 left-0 h-0.5 w-(--active-tab-width) translate-x-(--active-tab-left) bg-signal transition-[translate,width] duration-300 ease-gate" />
           </Tabs.List>
         </div>
-        <Tabs.Panel value="events" className="mt-6 outline-none"><EventsPanel events={data.events} topSignals={data.stats?.topSignals || []} canAct={canAct} onContain={contain} /></Tabs.Panel>
+        <Tabs.Panel value="events" className="mt-6 outline-none"><EventsPanel events={data.events} topSignals={data.stats?.topSignals || []} canAct={canAct} isAdmin={isAdmin} onContain={contain} /></Tabs.Panel>
         <Tabs.Panel value="drill" className="mt-6 outline-none"><DrillPanel keys={keys} canAct={canAct} confirm={confirm} notify={notify} onDone={() => { load(); onRefresh(); }} /></Tabs.Panel>
-        <Tabs.Panel value="baselines" className="mt-6 outline-none"><BaselinesPanel profiles={data.profiles} canAct={canAct} onContain={contain} /></Tabs.Panel>
-        <Tabs.Panel value="policies" className="mt-6 outline-none"><PoliciesPanel policies={data.policies} canAct={canAct} confirm={confirm} notify={notify} onChange={load} /></Tabs.Panel>
+        <Tabs.Panel value="baselines" className="mt-6 outline-none"><BaselinesPanel profiles={data.profiles} canAct={canAct} isAdmin={isAdmin} onContain={contain} /></Tabs.Panel>
+        <Tabs.Panel value="policies" className="mt-6 outline-none"><PoliciesPanel policies={data.policies} canAct={isAdmin} confirm={confirm} notify={notify} onChange={load} /></Tabs.Panel>
       </Tabs.Root>
     </div>
   );
@@ -111,7 +111,7 @@ function Summary({ stats }) {
   );
 }
 
-function EventsPanel({ events, topSignals, canAct, onContain }) {
+function EventsPanel({ events, topSignals, canAct, isAdmin, onContain }) {
   const [level, setLevel] = useState("ALL");
   const [signal, setSignal] = useState("");
   const [open, setOpen] = useState(null);
@@ -182,12 +182,12 @@ function EventsPanel({ events, topSignals, canAct, onContain }) {
         )}
       </Panel>
 
-      {open && <EventModal event={open} canAct={canAct} onContain={onContain} onClose={() => setOpen(null)} />}
+      {open && <EventModal event={open} canAct={canAct} isAdmin={isAdmin} onContain={onContain} onClose={() => setOpen(null)} />}
     </div>
   );
 }
 
-function EventModal({ event: e, canAct, onContain, onClose }) {
+function EventModal({ event: e, canAct, isAdmin, onContain, onClose }) {
   const added = e.signals.reduce((sum, s) => sum + s.weight, 0);
   const key = e.apiKey;
   const quarantined = key?.status === "QUARANTINED";
@@ -207,7 +207,7 @@ function EventModal({ event: e, canAct, onContain, onClose }) {
         {facts.map(([label, value]) => <div key={label} className="grid grid-cols-[5rem_1fr] gap-3"><dt className="text-ink-3">{label}</dt><dd className="min-w-0 break-words">{value}</dd></div>)}
         <div className="grid grid-cols-[5rem_1fr] gap-3"><dt className="text-ink-3">Scopes</dt><dd className="flex flex-wrap gap-1">{e.requestedScopes?.map((s) => <Scope key={s}>{s}</Scope>)}</dd></div>
       </dl>
-      {canAct && key && (
+      {key && (quarantined ? isAdmin : canAct) && (
         <div className="mt-6 flex justify-end">
           <Button variant={quarantined ? "primary" : "danger"} onClick={() => { onClose(); onContain(key._id, e.machineName, quarantined); }}>{quarantined ? "Release machine" : "Quarantine machine"}</Button>
         </div>

@@ -3,45 +3,28 @@ import crypto from 'crypto';
 import APIKey from '../models/APIKey.js';
 import EphemeralToken from '../models/EphemeralToken.js';
 import { writeAuditLog } from '../utils/auditWriter.js';
-import { hashFingerprint } from '../utils/crypto.js';
-
-const TOKEN_SECRET = process.env.TOKEN_SECRET || process.env.JWT_SECRET;
+import { getTokenSecret } from '../config/env.js';
 
 // @desc    Exchange a static API key for a short-lived ephemeral JWT
 // @route   POST /api/v1/token/issue
+// verifyApiKey has already attested, scored and audited the root key
 export const issueEphemeralToken = async (req, res) => {
-  const authHeader = req.headers.authorization;
-
-  if (!authHeader || !authHeader.startsWith('Bearer akira_')) {
-    return res.status(401).json({ error: 'Present your root credential (akira_ key) to request a session token.' });
+  const { ttl = 300, scopes: requestedScopes } = req.body || {}; // Default 5 min
+  if (!Number.isFinite(ttl)) return res.status(400).json({ error: 'ttl must be a number of seconds.' });
+  if (requestedScopes !== undefined && !Array.isArray(requestedScopes)) {
+    return res.status(400).json({ error: 'scopes must be a list.' });
   }
 
-  const rawKey = authHeader.split(' ')[1];
-  const { ttl = 300, scopes: requestedScopes } = req.body; // Default 5 min
-
   try {
-    // 1. Validate root credential via fingerprint (never decrypt)
-    const fingerprint = hashFingerprint(rawKey);
-    const parentKey = await APIKey.findOne({ keyFingerprint: fingerprint, isActive: true });
-
-    if (!parentKey || !parentKey.isActive || new Date() > new Date(parentKey.expiresAt)) {
-      return res.status(401).json({ error: 'Root credential invalid, expired, or revoked.' });
-    }
-
-    if (parentKey.status === 'QUARANTINED') {
-      return res.status(403).json({
-        error: 'ACCESS CONTAINED: Root credential has been QUARANTINED. Cannot issue ephemeral tokens.',
-        quarantineReason: parentKey.quarantineReason
-      });
-    }
+    const { machine } = req;
 
     // 2. Enforce scope narrowing (requested scopes must be subset of parent)
     const allowedScopes = requestedScopes
-      ? requestedScopes.filter(s => parentKey.scopes.includes(s))
-      : parentKey.scopes;
+      ? machine.scopes.filter(s => requestedScopes.includes(s))
+      : machine.scopes;
 
     // 3. Enforce TTL ceiling (max 1 hour, min 30 seconds)
-    const clampedTTL = Math.max(30, Math.min(ttl, 3600));
+    const clampedTTL = Math.floor(Math.max(30, Math.min(ttl, 3600)));
 
     // 4. Generate JWT-SVID
     const jti = crypto.randomUUID();
@@ -50,20 +33,20 @@ export const issueEphemeralToken = async (req, res) => {
     const token = jwt.sign(
       {
         jti,
-        sub: parentKey._id.toString(),        // Subject = parent key ID
-        owner: parentKey.owner.toString(),
+        sub: machine.id.toString(),        // Subject = parent key ID
+        owner: machine.owner.toString(),
         scopes: allowedScopes,
         type: 'ephemeral_svid',               // Machine token type
         iss: 'akira-gateway',
         aud: 'akira-data-plane'
       },
-      TOKEN_SECRET,
+      getTokenSecret(),
       { expiresIn: clampedTTL }
     );
 
     // 5. Record issuance in DB (for revocation + audit)
     await EphemeralToken.create({
-      parentKey: parentKey._id,
+      parentKey: machine.id,
       jti,
       ttl: clampedTTL,
       scopes: allowedScopes,
@@ -71,18 +54,18 @@ export const issueEphemeralToken = async (req, res) => {
         clientIP: req.ip,
         userAgent: req.headers['user-agent']
       },
-      riskScoreAtIssuance: parentKey.riskScore || 0,
+      riskScoreAtIssuance: machine.riskScore || 0,
       expiresAt
     });
 
     // 6. Audit log
     const logEntry = {
       action: 'EPHEMERAL_TOKEN_ISSUED',
-      actor: parentKey.owner,
-      actorDisplay: `Machine: ${parentKey.name}`,
+      actor: machine.owner,
+      actorDisplay: `Machine: ${machine.name}`,
       ipAddress: req.ip,
       timestamp: new Date(),
-      details: { jti, ttl: clampedTTL, scopes: allowedScopes, parentKeyId: parentKey._id }
+      details: { jti, ttl: clampedTTL, scopes: allowedScopes, parentKeyId: machine.id }
     };
 
     await writeAuditLog(logEntry);
@@ -103,12 +86,15 @@ export const issueEphemeralToken = async (req, res) => {
 // @desc    Revoke an ephemeral token before expiry
 // @route   POST /api/v1/token/revoke
 export const revokeEphemeralToken = async (req, res) => {
-  const { jti } = req.body;
-  if (!jti) return res.status(400).json({ error: 'Token ID (jti) required.' });
+  const { jti } = req.body || {};
+  if (typeof jti !== 'string' || !jti) return res.status(400).json({ error: 'Token ID (jti) required.' });
 
   try {
     const token = await EphemeralToken.findOne({ jti });
-    if (!token) return res.status(404).json({ error: 'Token not found.' });
+    // The same answer either way, so token IDs cannot be probed
+    const mayRevoke = token && (req.user.role === 'Admin'
+      || await APIKey.exists({ _id: token.parentKey, owner: req.user._id }));
+    if (!mayRevoke) return res.status(404).json({ error: 'Token not found.' });
 
     token.revoked = true;
     await token.save();

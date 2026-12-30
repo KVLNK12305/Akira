@@ -81,6 +81,9 @@ export const sanitizeMcpOutput = (data, depth = 0) => {
       ? data.toObject()
       : (typeof data.toJSON === 'function' ? data.toJSON() : data);
 
+    // An ObjectId turns into a string here
+    if (plainObj === null || typeof plainObj !== 'object') return sanitizeMcpOutput(plainObj, depth + 1);
+
     const sanitized = {};
 
     for (const [key, val] of Object.entries(plainObj)) {

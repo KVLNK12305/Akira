@@ -141,6 +141,11 @@ router.post('/nhi-validate', verifyToken, async (req, res) => {
       return res.status(403).json({ success: false, error: 'Identity Inactive', steps });
     }
 
+    if (new Date() > new Date(keyRecord.expiresAt)) {
+      steps.push({ stage: 'DENIED', msg: 'Identity exists but its key has EXPIRED.' });
+      return res.status(403).json({ success: false, error: 'Identity Expired', steps });
+    }
+
     // Stage 5: Success
     steps.push({ stage: 'SUCCESS', msg: `NHI Validated: ${keyRecord.name}` });
 

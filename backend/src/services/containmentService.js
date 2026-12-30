@@ -2,7 +2,7 @@ import APIKey from '../models/APIKey.js';
 import EphemeralToken from '../models/EphemeralToken.js';
 import User from '../models/User.js';
 import { writeAuditLog } from '../utils/auditWriter.js';
-import { sendEmail } from '../utils/mailer.js';
+import { escapeHtml, sendEmail } from '../utils/mailer.js';
 
 /**
  * Quarantines an NHI API key and automatically contains all running sessions.
@@ -144,7 +144,7 @@ export const alertAdminsOnContainment = async ({ key, reason, revokedCount, risk
           <table style="width: 100%; border-collapse: collapse; font-size: 14px;">
             <tr>
               <td style="color: #64748b; padding: 6px 0;">Machine Identity:</td>
-              <td style="color: #f8fafc; font-weight: bold;">${key.name}</td>
+              <td style="color: #f8fafc; font-weight: bold;">${escapeHtml(key.name)}</td>
             </tr>
             <tr>
               <td style="color: #64748b; padding: 6px 0;">Key ID:</td>
@@ -156,7 +156,7 @@ export const alertAdminsOnContainment = async ({ key, reason, revokedCount, risk
             </tr>
             <tr>
               <td style="color: #64748b; padding: 6px 0;">Trigger Reason:</td>
-              <td style="color: #fbbf24;">${reason}</td>
+              <td style="color: #fbbf24;">${escapeHtml(reason)}</td>
             </tr>
             <tr>
               <td style="color: #64748b; padding: 6px 0;">Active Tokens Revoked:</td>

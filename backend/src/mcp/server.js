@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { TOOL_DEFINITIONS } from './policies/tool-policy.js';
-import { getOrCreateSession } from './session.js';
+import { validateSessionCall } from './session.js';
 import { authorizeMcpRequest } from './authorization.js';
 import { checkMcpRateLimit, reportMcpAbuseSignal } from './rate-limit.js';
 import { recordMcpAuditEvent } from './audit.js';
@@ -13,10 +13,8 @@ import { handleGetRiskScore, handleGetRiskEvents } from './tools/risk.js';
 import { handleInvestigateNhi } from './tools/forensics.js';
 import { handleSimulateAttack } from './tools/simulation.js';
 
-// Resource Handlers
-import { readNhiResource, readBaselineResource } from './resources/nhi.js';
-import { readRiskResource } from './resources/risk.js';
-import { readIncidentResource } from './resources/incidents.js';
+import { verifyCallerTargetAccess } from './confused-deputy.js';
+import RiskEvent from '../models/RiskEvent.js';
 
 const TOOL_HANDLERS = {
   get_nhi_profile: handleGetNhiProfile,
@@ -42,6 +40,63 @@ const PROMPT_DEFINITIONS = {
       { name: 'keyId', description: 'NHI Key ID to audit', required: true }
     ]
   }
+};
+
+/**
+ * Rate limit, scope, risk and ownership checks. Tool calls and resource reads both pass through here.
+ */
+const gate = async ({ caller, toolName, toolArgs, clientIP, requestId }) => {
+  const deny = (code, message, data) => ({
+    denied: { jsonrpc: '2.0', id: requestId, error: { code, message, data: { ...data, failClosed: true } } }
+  });
+
+  const rateCheck = checkMcpRateLimit(caller, TOOL_DEFINITIONS[toolName].riskClass);
+  if (!rateCheck.allowed) {
+    // Closed-loop feedback: Record abuse signal against caller's own risk score
+    await reportMcpAbuseSignal({
+      caller,
+      toolName,
+      signalName: 'MCP_RATE_LIMIT_EXCEEDED',
+      weight: 20,
+      details: { limit: rateCheck.limit, window: rateCheck.windowSeconds },
+      clientIP
+    });
+    await recordMcpAuditEvent({ requestId, caller, toolName, decision: 'DENY', reason: rateCheck.reason, clientIP });
+    return deny(429, rateCheck.reason, { code: rateCheck.code });
+  }
+
+  try {
+    return { authDecision: await authorizeMcpRequest({ caller, toolName, toolArgs }) };
+  } catch (authErr) {
+    // Closed-loop feedback on probing/denials
+    await reportMcpAbuseSignal({
+      caller,
+      toolName,
+      signalName: `MCP_${authErr.code || 'AUTHORIZATION_DENIAL'}`,
+      weight: authErr.code === 'INSUFFICIENT_SCOPE' ? 15 : 25,
+      details: { reason: authErr.message, toolArgs },
+      clientIP
+    });
+    await recordMcpAuditEvent({
+      requestId, caller, toolName, decision: 'DENY', reason: authErr.message, clientIP, details: { code: authErr.code }
+    });
+    return deny(-32001, authErr.message, { code: authErr.code });
+  }
+};
+
+// Each resource is a tool's answer under a URI, so it needs that tool's permission
+const RESOURCE_TOOLS = {
+  nhi: 'get_nhi_profile',
+  risk: 'get_risk_score',
+  baseline: 'get_behavioral_baseline',
+  incident: 'get_risk_events'
+};
+
+const readIncident = async (incidentId, caller) => {
+  const incident = await RiskEvent.findById(incidentId).select('-parentKeyFingerprint').lean();
+  const access = incident && await verifyCallerTargetAccess(caller, incident.apiKey);
+  if (!access?.allowed) throw new Error(`Resource not found: incident://${incidentId}`);
+  return incident;
 };
 
 /**
@@ -97,8 +152,7 @@ export const dispatchMcpRequest = async ({
       throw createFailClosedError('AUTH_VALIDATION', new Error('Missing Authorization header with Ephemeral SVID token'));
     }
 
-    const session = getOrCreateSession(sessionId);
-    const caller = await session.validateActiveCall(authHeader);
+    const caller = await validateSessionCall(sessionId, authHeader);
 
     // 3. Tools Listing
     if (method === 'tools/list') {
@@ -129,14 +183,17 @@ export const dispatchMcpRequest = async ({
 
     if (method === 'resources/read') {
       const uri = params?.uri;
-      if (!uri) throw new Error("Missing 'uri' parameter for resources/read");
+      const [, scheme, targetId] = String(uri).match(/^(nhi|risk|baseline|incident):\/\/([0-9a-f]{24})$/i) || [];
+      if (!scheme) throw new Error('Unsupported resource URI. See resources/list.');
 
-      let readResult;
-      if (uri.startsWith('nhi://')) readResult = await readNhiResource(uri, { caller });
-      else if (uri.startsWith('risk://')) readResult = await readRiskResource(uri, { caller });
-      else if (uri.startsWith('baseline://')) readResult = await readBaselineResource(uri, { caller });
-      else if (uri.startsWith('incident://')) readResult = await readIncidentResource(uri, { caller });
-      else throw new Error(`Unsupported resource URI pattern: ${uri}`);
+      const toolName = RESOURCE_TOOLS[scheme.toLowerCase()];
+      const isIncident = toolName === RESOURCE_TOOLS.incident;
+      const toolArgs = isIncident ? {} : { keyId: targetId };
+      const { denied } = await gate({ caller, toolName, toolArgs, clientIP, requestId });
+      if (denied) return denied;
+
+      const data = isIncident ? await readIncident(targetId, caller) : await TOOL_HANDLERS[toolName](toolArgs, { caller });
+      const readResult = { uri, mimeType: 'application/json', text: formatMcpToolResponse(data, toolName).content[0].text };
 
       // Synchronously audit resource read
       await recordMcpAuditEvent({
@@ -170,7 +227,7 @@ export const dispatchMcpRequest = async ({
 
     if (method === 'prompts/get') {
       const promptName = params?.name;
-      const promptSpec = PROMPT_DEFINITIONS[promptName];
+      const promptSpec = Object.hasOwn(PROMPT_DEFINITIONS, promptName) && PROMPT_DEFINITIONS[promptName];
       if (!promptSpec) throw new Error(`Unknown prompt template: ${promptName}`);
 
       return {
@@ -196,88 +253,13 @@ export const dispatchMcpRequest = async ({
       const toolName = params?.name;
       const toolArgs = params?.arguments || {};
 
-      const toolHandler = TOOL_HANDLERS[toolName];
+      const toolHandler = Object.hasOwn(TOOL_HANDLERS, toolName) && TOOL_HANDLERS[toolName];
       if (!toolHandler) {
         throw createFailClosedError('POLICY_EVALUATION', new Error(`Tool not found: '${toolName}'`));
       }
 
-      const toolPolicy = TOOL_DEFINITIONS[toolName];
-
-      // Rate Limit Verification
-      const rateCheck = checkMcpRateLimit(caller, toolPolicy.riskClass);
-      if (!rateCheck.allowed) {
-        // Closed-loop feedback: Record abuse signal against caller's own risk score
-        await reportMcpAbuseSignal({
-          caller,
-          toolName,
-          signalName: 'MCP_RATE_LIMIT_EXCEEDED',
-          weight: 20,
-          details: { limit: rateCheck.limit, window: rateCheck.windowSeconds },
-          clientIP
-        });
-
-        // Fail-closed synchronous audit
-        await recordMcpAuditEvent({
-          requestId,
-          caller,
-          toolName,
-          decision: 'DENY',
-          reason: rateCheck.reason,
-          clientIP
-        });
-
-        return {
-          jsonrpc: '2.0',
-          id: requestId,
-          error: {
-            code: 429,
-            message: rateCheck.reason,
-            data: { failClosed: true, code: rateCheck.code }
-          }
-        };
-      }
-
-      // Authorization Verification (Scopes + Risk Adaptive + Confused Deputy)
-      let authDecision;
-      try {
-        authDecision = await authorizeMcpRequest({
-          caller,
-          toolName,
-          toolArgs
-        });
-      } catch (authErr) {
-        // Closed-loop feedback on probing/denials
-        const abuseWeight = authErr.code === 'INSUFFICIENT_SCOPE' ? 15 : 25;
-        await reportMcpAbuseSignal({
-          caller,
-          toolName,
-          signalName: `MCP_${authErr.code || 'AUTHORIZATION_DENIAL'}`,
-          weight: abuseWeight,
-          details: { reason: authErr.message, toolArgs },
-          clientIP
-        });
-
-        // Synchronous audit on denial
-        await recordMcpAuditEvent({
-          requestId,
-          caller,
-          toolName,
-          decision: 'DENY',
-          reason: authErr.message,
-          clientIP,
-          details: { code: authErr.code }
-        });
-
-        return {
-          jsonrpc: '2.0',
-          id: requestId,
-          error: {
-            code: -32001,
-            message: authErr.message,
-            data: { code: authErr.code, failClosed: true }
-          }
-        };
-      }
+      const { denied, authDecision } = await gate({ caller, toolName, toolArgs, clientIP, requestId });
+      if (denied) return denied;
 
       // Execute Tool Handler
       let executionRawResult;

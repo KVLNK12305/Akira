@@ -1,65 +1,42 @@
+import crypto from 'crypto';
 import User from '../models/User.js';
-import AuditLog from '../models/AuditLog.js';
 import argon2 from 'argon2';
 import jwt from 'jsonwebtoken';
 import { sendEmail } from '../utils/mailer.js';
 import { writeAuditLog } from '../utils/auditWriter.js';
-import crypto from 'crypto';
+import { MfaError, answerChallenge, createChallenge, getSetup, renewEmailCode } from '../services/mfaService.js';
 
-// Store OTPs in memory
-export const otpStore = {};
+const NO_ACCOUNT_HASH = await argon2.hash(crypto.randomBytes(32).toString('hex'));
+// Public: it is also in the frontend. A token issued to any other app must not work here.
+const GOOGLE_CLIENT_ID = '18571435798-8d935d3u3s4vqlg39gslfhr09oa3g6b5.apps.googleusercontent.com';
 
-// Helper to initiate MFA (Generate OTP & Send Email)
-const initiateMfa = (user, statusCode, res) => {
-  const email = user.email;
-  const otp = crypto.randomInt(100000, 1000000).toString();
+const isDev = () => process.env.NODE_ENV !== 'production' && !process.env.RENDER;
 
-  otpStore[email] = {
-    code: otp,
-    expiresAt: Date.now() + 5 * 60 * 1000, // 5 Minutes
-    attempts: 0
-  };
-
-  const isDev = process.env.NODE_ENV !== 'production' && !process.env.RENDER;
-  if (isDev) {
-    console.log(`\n=== AKIRA MFA GATEWAY (DEV ONLY) ===`);
-    console.log(`User: ${email}`);
-    console.log(`FAIL-SAFE OTP: ${otp}`);
-    console.log(`====================================\n`);
-  } else {
-    console.log(`[AUTH] MFA challenge initiated for ${email}`);
-  }
-
+const sendEmailCode = (email, code) => {
+  if (isDev()) console.log(`\n=== AKIRA SIGN-IN CODE (DEV ONLY) ===\nUser: ${email}\nCode: ${code}\n`);
   sendEmail({
     to: email,
-    subject: '🔐 Your AKIRA Verification Code',
-    text: `Your Identity Verification Code is: ${otp}`
-  })
-    .then(() => console.log(`✅ Email sent successfully to ${email}`))
-    .catch((err) => {
-      console.error(`⚠️ Email delivery failed (${err.message}).`);
-      console.log(`\n=== AKIRA MFA GATEWAY (FAIL-SAFE) ===`);
-      console.log(`User: ${email}`);
-      console.log(`FAIL-SAFE OTP: ${otp}`);
-      console.log(`=====================================\n`);
-    });
+    subject: '🔐 Confirm your AKIRA email',
+    text: `Your code is: ${code}. You need it once, to set up your authenticator app.`
+  }).catch((err) => console.error(`⚠️ Email delivery failed (${err.message}).`));
+};
+
+// Runs only after the password or Google step has passed.
+const initiateMfa = (user, statusCode, res) => {
+  const { id, step, emailCode } = createChallenge(user);
+  if (emailCode) sendEmailCode(user.email, emailCode);
 
   res.status(statusCode).json({
     success: true,
     requireMfa: true,
-    message: 'OTP initiated for identity verification',
-    tempUser: {
-      username: user.username,
-      email: user.email,
-      role: user.role,
-      profilePicture: user.profilePicture
-    }
+    challengeId: id,
+    step
   });
 };
 
 // Helper to set cookie and send response
-const sendTokenResponse = (user, statusCode, res) => {
-  const token = jwt.sign({ id: user._id, role: user.role }, process.env.JWT_SECRET, {
+export const sendTokenResponse = (user, statusCode, res, extra = {}) => {
+  const token = jwt.sign({ id: user._id, role: user.role, v: user.sessionVersion || 0 }, process.env.JWT_SECRET, {
     expiresIn: '1h'
   });
 
@@ -84,7 +61,8 @@ const sendTokenResponse = (user, statusCode, res) => {
         email: user.email,
         role: user.role,
         profilePicture: user.profilePicture
-      }
+      },
+      ...extra
     });
 };
 
@@ -124,6 +102,7 @@ export const register = async (req, res) => {
     console.log(`User Registered! Initiating Identity Verification for: ${email}`);
     initiateMfa(newUser, 201, res);
   } catch (error) {
+    if (error.code === 11000) return res.status(400).json({ error: 'That username is taken' });
     console.error("Register Error:", error);
     res.status(500).json({ error: 'Registration failed' });
   }
@@ -132,13 +111,16 @@ export const register = async (req, res) => {
 // 2. LOGIN (With Fail-Safe)
 export const login = async (req, res) => {
   try {
-    const { email: rawEmail, password } = req.body;
+    const { email: rawEmail, password } = req.body || {};
     const email = String(rawEmail).toLowerCase();
     const user = await User.findOne({ email });
-    if (!user) return res.status(404).json({ error: 'Account not found. Please register.' });
 
-    const isMatch = await argon2.verify(user.passwordHash, password);
-    if (!isMatch) return res.status(401).json({ error: 'Invalid credentials' });
+    // Same work and same answer whether or not the account exists
+    const isMatch = await argon2.verify(user?.passwordHash || NO_ACCOUNT_HASH, String(password));
+    if (!user || !isMatch) {
+      await writeAuditLog({ action: 'LOGIN_FAILED', actorDisplay: email.slice(0, 100), ipAddress: req.ip });
+      return res.status(401).json({ error: 'The email or password is wrong' });
+    }
 
     console.log(`Login Authorized! Initiating Identity Verification for: ${email}`);
     initiateMfa(user, 200, res);
@@ -148,138 +130,89 @@ export const login = async (req, res) => {
   }
 };
 
-// 3. VERIFY MFA
+const mfaFailure = (res, error, fallback) => {
+  if (error instanceof MfaError) return res.status(error.status).json({ error: error.message });
+  console.error(`${fallback}:`, error);
+  res.status(500).json({ error: fallback });
+};
+
+// 3. VERIFY MFA (emailed code, authenticator code or recovery code, whichever the challenge expects)
 export const verifyMFA = async (req, res) => {
   try {
-    const { email: rawEmail, otp: rawOtp } = req.body;
-    const email = String(rawEmail).toLowerCase();
-    const otp = String(rawOtp); // SECURITY FIX: NoSQL Injection Prevention
+    const { challengeId, code } = req.body;
+    const { user, step, rejected, remaining, recovered, recoveryCodes } = await answerChallenge(challengeId, code);
 
-    // Debug Log
-    const storedData = otpStore[email];
-    console.log(`🔍 Verifying: ${email} with Code: ${otp}`);
+    const audit = (action, details = {}) => writeAuditLog({
+      action,
+      actor: user._id,
+      actorDisplay: user.username,
+      ipAddress: req.ip,
+      details: { email: user.email, ...details }
+    });
 
-    if (!storedData) {
-      return res.status(400).json({ error: 'No active session found. Please login again.' });
+    if (rejected) {
+      await audit('MFA_FAILED', { remaining });
+      return res.status(400).json({ error: `That code did not match. ${remaining} attempts left.` });
     }
+    if (recovered) await audit('MFA_RECOVERY_CODE_USED');
+    if (step) return res.json({ success: true, step });
 
-    // A. Check Expiry
-    if (Date.now() > storedData.expiresAt) {
-      delete otpStore[email];
-      return res.status(400).json({ error: 'OTP has expired. Please request a new one.' });
-    }
-
-    // B. Check Lockout (Too many attempts)
-    if (storedData.attempts >= 5) {
-      delete otpStore[email];
-      return res.status(403).json({ error: 'Too many failed attempts. Security lockout. Please login again.' });
-    }
-
-    // C. Verify Code
-    if (storedData.code === otp) {
-      const user = await User.findOne({ email });
-      if (!user) return res.status(404).json({ error: 'User not found' });
-
-      const token = jwt.sign({ id: user._id, role: user.role }, process.env.JWT_SECRET, { expiresIn: '1h' });
-
-      // AUDIT LOG: SUCCESSFUL LOGIN
-      const logEntry = {
-        action: 'USER_LOGIN_SUCCESS',
-        actor: user._id,
-        actorDisplay: user.username,
-        ipAddress: req.ip,
-        details: { email: user.email }
-      };
-
-      await writeAuditLog(logEntry);
-
-      delete otpStore[email];
-      sendTokenResponse(user, 200, res);
-    } else {
-      storedData.attempts += 1;
-
-      // AUDIT LOG: FAILED MFA
-      const failLog = {
-        action: 'MFA_FAILED',
-        actorDisplay: email, // Use email as display for unknown/failed attempts
-        ipAddress: req.ip,
-        details: { email, attempts: storedData.attempts }
-      };
-
-      await writeAuditLog(failLog);
-
-      res.status(400).json({
-        error: `Invalid Code. ${5 - storedData.attempts} attempts remaining.`
-      });
-    }
+    if (recoveryCodes) await audit('MFA_ENROLLED');
+    await audit('USER_LOGIN_SUCCESS');
+    sendTokenResponse(user, 200, res, { recoveryCodes });
   } catch (error) {
-    console.error("MFA Verify Error:", error);
-    res.status(500).json({ error: 'Verification failed' });
+    mfaFailure(res, error, 'Verification failed');
   }
 };
 
-// 3b. 🔄 RESEND MFA CODE
+// 3b. AUTHENTICATOR SETUP (the QR code contents)
+export const setupMFA = async (req, res) => {
+  try {
+    res.set('Cache-Control', 'no-store').json({ success: true, ...await getSetup(req.body.challengeId) });
+  } catch (error) {
+    mfaFailure(res, error, 'Authenticator setup failed');
+  }
+};
+
+// 3c. 🔄 RESEND THE EMAILED CODE
 export const resendMFA = async (req, res) => {
   try {
-    const { email: rawEmail } = req.body;
-    if (!rawEmail) {
-      return res.status(400).json({ error: 'Email is required' });
-    }
-    const email = String(rawEmail).toLowerCase();
-    const user = await User.findOne({ email });
-    if (!user) {
-      return res.status(404).json({ error: 'Identity not found. Please login again.' });
-    }
-
-    console.log(`[AUTH] Resending MFA verification challenge for: ${email}`);
-    initiateMfa(user, 200, res);
+    const { userId, emailCode } = renewEmailCode(req.body.challengeId);
+    const user = await User.findById(userId);
+    if (!user) throw new MfaError(400, 'This sign-in has expired. Start again.');
+    sendEmailCode(user.email, emailCode);
+    res.json({ success: true });
   } catch (error) {
-    console.error("Resend MFA Error:", error);
-    res.status(500).json({ error: 'Failed to resend verification code' });
+    mfaFailure(res, error, 'Failed to resend verification code');
   }
 };
 
 // 4. 🚀 GOOGLE ACCESS (Server-side Verified)
 export const googleAccess = async (req, res) => {
   try {
-    const { email: rawEmail, profilePicture, accessToken } = req.body;
-    if (!rawEmail) {
-      return res.status(400).json({ success: false, error: 'Email is required' });
+    const { accessToken, profilePicture: picture } = req.body || {};
+    if (typeof accessToken !== 'string' || !accessToken) {
+      return res.status(401).json({ success: false, error: 'Missing Google access token' });
     }
-    const email = String(rawEmail).toLowerCase(); // SECURITY FIX: NoSQL Injection Prevention
 
-    // 🛡️ SECURITY HARDENING (TIFAC CORE REQUIREMENT):
-    // Verify token with Google's userinfo endpoint
-    if (accessToken) {
-      try {
-        const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-          headers: { Authorization: `Bearer ${accessToken}` }
-        });
-        if (!userInfoRes.ok) {
-          return res.status(401).json({ success: false, error: 'Invalid Google OAuth Token' });
-        }
-        const googleData = await userInfoRes.json();
-        if (googleData.email.toLowerCase() !== email) {
-          return res.status(403).json({ success: false, error: 'OAuth Identity Mismatch: Spoofing attempt detected' });
-        }
-      } catch (verificationError) {
-        console.error("Google Server Verification Error:", verificationError);
-        if (process.env.NODE_ENV === 'production') {
-          return res.status(500).json({ success: false, error: 'Google OAuth Verification Engine Error' });
-        }
-      }
-    } else if (process.env.NODE_ENV === 'production') {
-      return res.status(401).json({ success: false, error: 'Missing OAuth Access Token for server-side verification' });
+    const infoRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(accessToken)}`);
+    const info = infoRes.ok ? await infoRes.json() : null;
+    if (!info?.email || info.aud !== (process.env.GOOGLE_CLIENT_ID || GOOGLE_CLIENT_ID) || String(info.email_verified) !== 'true') {
+      return res.status(401).json({ success: false, error: 'Google did not confirm this sign in' });
     }
+    // The address comes from Google, never from the request
+    const email = info.email.toLowerCase();
+    const profilePicture = typeof picture === 'string' && picture.startsWith('https://') ? picture : undefined;
 
     // A. Check if user exists
     let user = await User.findOne({ email });
 
     // B. If NOT exist, Create them (Auto-Register)
     if (!user) {
-      const username = email.split('@')[0];
+      const shortName = email.split('@')[0];
+      const username = await User.exists({ username: shortName }) ? email : shortName;
       // We set a random password because they will login via Google anyway
-      const randomPass = await argon2.hash(Math.random().toString(36));
+      const randomPass = await argon2.hash(crypto.randomBytes(32).toString('hex'));
 
       user = new User({
         username,

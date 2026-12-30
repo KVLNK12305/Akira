@@ -5,15 +5,15 @@ import {
   updatePolicy,
   deletePolicy
 } from '../controllers/policyController.js';
-import { verifyToken } from '../middleware/authMiddleware.js';
+import { verifyToken, isAdmin } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
 
 router.use(verifyToken);
 
 router.get('/', getPolicies);
-router.post('/', createPolicy);
-router.put('/:id', updatePolicy);
-router.delete('/:id', deletePolicy);
+router.post('/', isAdmin, createPolicy);
+router.put('/:id', isAdmin, updatePolicy);
+router.delete('/:id', isAdmin, deletePolicy);
 
 export default router;

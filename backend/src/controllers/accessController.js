@@ -1,8 +1,7 @@
 import AccessRequest from '../models/AccessRequest.js';
 import User from '../models/User.js';
-import AuditLog from '../models/AuditLog.js';
-import { signData } from '../utils/crypto.js';
-import { sendEmail } from '../utils/mailer.js';
+import { writeAuditLog } from '../utils/auditWriter.js';
+import { escapeHtml, sendEmail } from '../utils/mailer.js';
 
 // @desc    Submit a new access request
 // @route   POST /api/access/request
@@ -37,10 +36,10 @@ export const submitRequest = async (req, res) => {
             <h2 style="color: #fbbf24;">Action Required: Access Request</h2>
             <p>A user is requesting elevated permissions.</p>
             <div style="background: #1e293b; padding: 20px; border-radius: 12px; margin: 20px 0; border-left: 4px solid #fbbf24;">
-               <strong>User:</strong> ${req.user.username} (${req.user.email})<br/>
-               <strong>Requested Role:</strong> <span style="color: #fbbf24; font-weight: bold;">${requestedRole}</span><br/>
+               <strong>User:</strong> ${escapeHtml(req.user.username)} (${escapeHtml(req.user.email)})<br/>
+               <strong>Requested Role:</strong> <span style="color: #fbbf24; font-weight: bold;">${escapeHtml(requestedRole)}</span><br/>
                <strong>Grounds/Reason:</strong><br/>
-               <blockquote style="font-style: italic; color: #cbd5e1; margin: 10px 0;">"${reason}"</blockquote>
+               <blockquote style="font-style: italic; color: #cbd5e1; margin: 10px 0;">"${escapeHtml(reason)}"</blockquote>
                <strong>Timestamp:</strong> ${new Date().toLocaleString()}
             </div>
             <p>Please review this request in the Sentinel Dashboard.</p>
@@ -80,40 +79,34 @@ export const getPendingRequests = async (req, res) => {
 export const processRequest = async (req, res) => {
     try {
         const { id } = req.params;
-        const { status } = req.body; // 'APPROVED' or 'REJECTED'
-
-        const accessRequest = await AccessRequest.findById(id).populate('user');
-        if (!accessRequest) return res.status(404).json({ error: "Request not found" });
-
-        if (accessRequest.status !== 'PENDING') {
-            return res.status(400).json({ error: "This request has already been processed." });
+        const { status } = req.body || {}; // 'APPROVED' or 'REJECTED'
+        if (!['APPROVED', 'REJECTED'].includes(status)) {
+            return res.status(400).json({ error: "Status must be APPROVED or REJECTED." });
         }
 
-        accessRequest.status = status;
-        accessRequest.processedBy = req.user.id;
-        accessRequest.processedAt = new Date();
-        await accessRequest.save();
+        // Claimed in one step, so two admins cannot both decide it
+        const accessRequest = await AccessRequest.findOneAndUpdate(
+            { _id: id, status: 'PENDING' },
+            { status, processedBy: req.user.id, processedAt: new Date() },
+            { returnDocument: 'after' }
+        ).populate('user');
+        if (!accessRequest) return res.status(404).json({ error: "No pending request with that ID." });
 
-        if (status === 'APPROVED') {
+        if (status === 'APPROVED' && accessRequest.user) {
             // Elevate User Role
             await User.findByIdAndUpdate(accessRequest.user._id, { role: accessRequest.requestedRole });
         }
 
-        // Audit Log
-        const logEntry = {
+        await writeAuditLog({
             action: `ACCESS_REQUEST_${status}`,
             actor: req.user.id,
             actorDisplay: req.user.username,
+            ipAddress: req.ip,
             details: {
                 requestId: id,
-                targetUser: accessRequest.user.username,
+                targetUser: accessRequest.user?.username || 'Deleted user',
                 roleRequested: accessRequest.requestedRole
             }
-        };
-
-        await AuditLog.create({
-            ...logEntry,
-            integritySignature: signData(logEntry, process.env.MASTER_KEY)
         });
 
         res.json({ success: true, message: `Request ${status.toLowerCase()} successfully.` });

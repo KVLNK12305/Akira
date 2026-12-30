@@ -11,16 +11,17 @@ import { signalLabel } from "../lib/passport";
 
 const ENDPOINTS = [
   ["People", "Session cookie or bearer token", [
-    ["POST", "/api/auth/login", "Check the password and email a code"],
-    ["POST", "/api/auth/verify-mfa", "Exchange the code for a session"],
+    ["POST", "/api/auth/login", "Check the password and open a sign-in challenge"],
+    ["POST", "/api/auth/mfa-setup", "Secret and QR link for a new authenticator"],
+    ["POST", "/api/auth/verify-mfa", "Answer the challenge with a code. Ends in a session"],
     ["GET", "/api/keys", "List your keys, or every key as admin or auditor"],
     ["POST", "/api/keys/generate", "Issue a key. The secret is returned once"],
     ["POST", "/api/keys/:id/rotate", "Replace a key's secret"],
     ["GET", "/api/audit-logs/export", "Signed export of the ledger"],
     ["GET", "/api/v1/risk/events", "Scored requests, newest first"],
     ["POST", "/api/v1/risk/containment/:id/quarantine", "Lock a machine out"],
-    ["POST", "/api/v1/risk/containment/:id/release", "Let it back in"],
-    ["POST", "/api/v1/policies", "Add a containment policy"],
+    ["POST", "/api/v1/risk/containment/:id/release", "Let it back in. Administrators only"],
+    ["POST", "/api/v1/policies", "Add a containment policy. Administrators only"],
   ]],
   ["Machines", "Root key or short-lived token", [
     ["POST", "/api/v1/token/issue", "Trade a root key for a token"],
@@ -90,14 +91,14 @@ const P = ({ children }) => <p className="mb-4 max-w-[68ch] leading-7 text-ink-2
 const PAGES = [
   { id: "overview", label: "How it works", title: "How AKIRA works", body: () => (
     <>
-      <P>AKIRA stands between machines and the APIs they call. Each service, worker or agent holds one credential, and every request made with that root key is scored before it is let through.</P>
+      <P>AKIRA stands between machines and the APIs they call. Each service, worker or agent holds one credential, and every request is scored before it is let through.</P>
       <RequestFigure />
       <H>Two kinds of caller</H>
-      <P>People sign in with a password and an emailed code, then manage keys, policies and quarantines. Machines never sign in. They present a root key, or better, a short-lived token bought with one.</P>
+      <P>People sign in with a password and a code from an authenticator app, then manage keys, policies and quarantines. Machines never sign in. They present a root key, or better, a short-lived token bought with one.</P>
       <H>What is stored</H>
       <P>The secret is encrypted with AES-256-GCM and indexed by its SHA-256 fingerprint. Lookups use the fingerprint. The encrypted copy is opened inside a Rust library, compared, and wiped there.</P>
       <H>What happens on a bad score</H>
-      <P>At a critical score the key is quarantined, its live tokens are revoked, administrators are emailed and the event is written to the ledger. Only a person can release it.</P>
+      <P>At a critical score the key is quarantined, its live tokens are revoked, administrators are emailed and the event is written to the ledger. Only an administrator can release it.</P>
     </>
   ) },
   { id: "quickstart", label: "Quickstart", title: "Make your first call", body: () => (
@@ -116,7 +117,7 @@ const PAGES = [
     <>
       <P>Scoring is a set of weighted rules checked against each machine's baseline. It is not a trained model, so every point can be traced to a named signal. Points add up and stop at 100.</P>
       <P>A machine has a baseline after ten requests. From 25 points a request is medium risk, from 50 it is flagged, and from 75 the machine is quarantined. That last line drops to 65 for settlement and refund scopes, and to 60 after repeated violations.</P>
-      <P>In a local run the engine took a median of {recording.latency.p50} ms, and {recording.latency.p95} ms at the 95th percentile, over {recording.latency.samples} calls. Requests made with a short-lived token skip scoring. Only the root key path is scored today.</P>
+      <P>In a local run the engine took a median of {recording.latency.p50} ms, and {recording.latency.p95} ms at the 95th percentile, over {recording.latency.samples} calls. Requests made with a short-lived token are scored too, and one used from a new address gets extra points.</P>
       <H>Try it</H>
       <ScoreFigure signals={SIGNALS} />
       <H>Signals</H>
@@ -158,9 +159,9 @@ const PAGES = [
     <>
       <P>Each entry is signed with HMAC-SHA256 over its contents and the signature before it. Edit one, drop one from the middle or reorder them, and verification fails. The copy below is signed in your browser, so break it.</P>
       <div className="my-8 rounded-xl bg-paper p-5"><ChainDemo insider /></div>
-      <H>Two things it misses</H>
-      <P>Delete the last entry above. The rest still verifies, because nothing records how long the ledger should be. Then edit any entry and sign it all again. That verifies too, since whoever holds the master key can rebuild every signature.</P>
-      <P>So the ledger is tamper-evident against someone with database access, and not against someone with the master key. Storing the latest signature somewhere AKIRA cannot write would close both gaps.</P>
+      <H>What the links alone miss</H>
+      <P>Delete the last entry above. The rest still verifies, because no link points forward. The real ledger closes that gap with a signed record of its newest entry. Then edit any entry and sign it all again. That verifies too, since whoever holds the master key can rebuild every signature.</P>
+      <P>So the ledger is tamper-evident against someone with database access, and not against someone with the master key. In production each signature is also printed to the host's logs, so a rewritten ledger can be caught by comparing the two.</P>
     </>
   ) },
   { id: "endpoints", label: "Endpoints", title: "Endpoints", body: () => ENDPOINTS.map(([who, auth, rows]) => (

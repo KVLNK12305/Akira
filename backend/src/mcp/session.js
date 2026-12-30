@@ -59,14 +59,21 @@ export class McpSession {
 
 // Session Registry for stateful transport (SSE / persistent connections)
 const activeSessions = new Map();
+const IDLE_LIMIT = 60 * 60 * 1000;
 
-export const getOrCreateSession = (sessionId) => {
-  const sid = sessionId || crypto.randomUUID();
-  if (!activeSessions.has(sid)) {
-    activeSessions.set(sid, new McpSession(sid));
-  }
-  return activeSessions.get(sid);
+export const createSession = async (tokenString) => {
+  const now = Date.now();
+  for (const [id, s] of activeSessions) if (now - s.lastActiveAt > IDLE_LIMIT) activeSessions.delete(id);
+
+  const session = new McpSession();
+  await session.bindInitialIdentity(tokenString);
+  activeSessions.set(session.sessionId, session);
+  return session;
 };
+
+// A session ID we did not issue gets no special meaning: the token is checked on its own
+export const validateSessionCall = (sessionId, tokenString) =>
+  (activeSessions.get(sessionId) || new McpSession()).validateActiveCall(tokenString);
 
 export const terminateSession = (sessionId) => {
   activeSessions.delete(sessionId);

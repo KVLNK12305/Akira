@@ -96,7 +96,7 @@ export const scoreNHIRequest = async (params = {}) => {
           apiKey: keyRecord._id,
           machineName: keyRecord.name || 'Microservice',
           knownIPs: clientIP ? [clientIP] : [],
-          knownLocations: [currentGeo],
+          knownLocations: currentGeo.latitude === undefined ? [] : [currentGeo],
           lastLocation: { ...currentGeo, timestamp: now },
           knownDeviceFingerprints: [deviceFingerprint],
           knownEndpoints: [`${requestMethod}:${requestPath}`],
@@ -111,7 +111,7 @@ export const scoreNHIRequest = async (params = {}) => {
             apiKey: keyRecord._id,
             machineName: keyRecord.name || 'Microservice',
             knownIPs: clientIP ? [clientIP] : [],
-            knownLocations: [currentGeo],
+            knownLocations: currentGeo.latitude === undefined ? [] : [currentGeo],
             knownDeviceFingerprints: [deviceFingerprint],
             knownEndpoints: [`${requestMethod}:${requestPath}`],
             typicalScopes: keyRecord.scopes || [],
@@ -236,7 +236,7 @@ export const scoreNHIRequest = async (params = {}) => {
     }
 
     // 8. GEOLOCATION ANOMALY (Weight: 30)
-    if (profile.baselineEstablished && profile.knownLocations && profile.knownLocations.length > 0) {
+    if (currentGeo.latitude !== undefined && profile.baselineEstablished && profile.knownLocations && profile.knownLocations.length > 0) {
       const isKnownGeo = profile.knownLocations.some(loc =>
         loc.country === currentGeo.country &&
         Math.abs(loc.latitude - currentGeo.latitude) < 8 &&

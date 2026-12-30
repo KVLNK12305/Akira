@@ -8,12 +8,12 @@ import { cn } from "../../lib/cn";
 import { formatTime } from "../../lib/audit";
 import { signalLabel } from "../../lib/passport";
 
-/* What each scenario sends. These mirror simulateRiskAttack() on the server; the verdict is never predicted here. */
+/* What each scenario sends. These mirror executeSimulationAttack() on the server; the verdict is never predicted here. */
 const SCENARIOS = [
   { id: "PAYMENT_EXFILTRATION", name: "Bulk settlement", body: "120 settlements worth 85,000 from an unfamiliar address and client", sends: "POST /payment/settle-bulk from 198.51.100.77" },
   { id: "UNAUTHORIZED_REFUND", name: "Refund hijack", body: "An 89,000 refund sent from a Tor exit range", sends: "POST /payment/refund from 185.220.101.5" },
   { id: "IMPOSSIBLE_TRAVEL", name: "Impossible travel", body: "The same key appears in Tokyo straight after its usual location", sends: "POST /payment/charge from 203.0.113.88" },
-  { id: "COMPROMISED_KEY_BREACH", name: "Leaked key", body: "The key's fingerprint is added to the breach list, then used from Tor", sends: "POST /payment/settle from 185.220.101.45", lasting: true },
+  { id: "COMPROMISED_KEY_BREACH", name: "Leaked key", body: "The key turns up in a breach feed, then is used from Tor", sends: "POST /payment/settle from 185.220.101.45" },
 ];
 
 export function SignalLedger({ signals }) {
@@ -32,7 +32,7 @@ export function SignalLedger({ signals }) {
 }
 
 export function DrillPanel({ keys, canAct, confirm, notify, onDone }) {
-  const targets = keys.filter((k) => k.status === "ACTIVE");
+  const targets = keys.filter((k) => k.status === "ACTIVE" && k.simulationEligible);
   const [chosen, setChosen] = useState("");
   const [scenarioId, setScenario] = useState(SCENARIOS[0].id);
   const [result, setResult] = useState(null);
@@ -42,9 +42,7 @@ export function DrillPanel({ keys, canAct, confirm, notify, onDone }) {
 
   const run = () => confirm({
     title: `Run ${scenario.name.toLowerCase()} on ${target.name}`,
-    message: scenario.lasting
-      ? "This is scored for real. The machine will be quarantined and its key stays on the breach list even after release, so rotate it afterwards."
-      : "This is scored for real. If the verdict is critical, the machine is quarantined until someone releases it.",
+    message: "This is scored for real. If the verdict is critical, the machine is quarantined until an administrator releases it.",
     confirmLabel: "Run drill",
     isDestructive: true,
     onConfirm: async () => {
@@ -68,6 +66,7 @@ export function DrillPanel({ keys, canAct, confirm, notify, onDone }) {
           <Field label="Target machine">
             <Picker label="Target machine" placeholder="Choose a machine" value={target ? chosen : ""} onChange={setChosen} options={targets.map((k) => [k.id, k.name])} />
           </Field>
+          {!targets.length && <p className="text-[13px] leading-5 text-ink-2">No active machine allows drills. Issue a key with drills allowed to get a target.</p>}
           <div role="radiogroup" aria-label="Scenario" className="space-y-2">
             {SCENARIOS.map((s) => (
               <button key={s.id} type="button" role="radio" aria-checked={s.id === scenarioId} onClick={() => setScenario(s.id)} className={cn("block w-full rounded-lg border px-4 py-3 text-left transition-colors", s.id === scenarioId ? "border-signal bg-raised" : "border-line hover:border-line-strong")}>
@@ -92,7 +91,7 @@ export function DrillPanel({ keys, canAct, confirm, notify, onDone }) {
               <Stamp action={result.assessment.action} />
             </div>
             <SignalLedger signals={result.assessment.signals} />
-            {result.assessment.action === "CONTAINED" && <p className="mt-4 text-sm text-ink-2">The machine is now in quarantine. Release it from Baselines.</p>}
+            {result.assessment.action === "CONTAINED" && <p className="mt-4 text-sm text-ink-2">The machine is now in quarantine. An administrator can release it from Baselines.</p>}
           </div>
         ) : <p className="px-5 py-24 text-center text-sm text-ink-3">{busy ? "The engine is scoring the request" : "The engine's answer appears here"}</p>}
       </Panel>
@@ -100,7 +99,7 @@ export function DrillPanel({ keys, canAct, confirm, notify, onDone }) {
   );
 }
 
-export function BaselinesPanel({ profiles, canAct, onContain }) {
+export function BaselinesPanel({ profiles, canAct, isAdmin, onContain }) {
   const [openId, setOpenId] = useState(null);
   const open = profiles.find((p) => p._id === openId);
   if (!profiles.length) return <Panel><p className="px-5 py-16 text-center text-sm text-ink-2">A baseline starts with a machine's first request</p></Panel>;
@@ -121,7 +120,7 @@ export function BaselinesPanel({ profiles, canAct, onContain }) {
                 </span>
               </button>
               {p.apiKey ? <Status tone={quarantined ? "deny" : "clear"}>{quarantined ? "Quarantined" : "Active"}</Status> : <Status>Key deleted</Status>}
-              {canAct && p.apiKey && <Button size="sm" className="w-28" variant={quarantined ? "primary" : "secondary"} onClick={() => onContain(p.apiKey._id, p.machineName, quarantined)}>{quarantined ? "Release" : "Quarantine"}</Button>}
+              {p.apiKey && (quarantined ? isAdmin : canAct) && <Button size="sm" className="w-28" variant={quarantined ? "primary" : "secondary"} onClick={() => onContain(p.apiKey._id, p.machineName, quarantined)}>{quarantined ? "Release" : "Quarantine"}</Button>}
             </li>
           );
         })}

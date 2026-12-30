@@ -1,9 +1,10 @@
 import jwt from 'jsonwebtoken';
 import EphemeralToken from '../models/EphemeralToken.js';
 import APIKey from '../models/APIKey.js';
+import { getTokenSecret } from '../config/env.js';
+import { admitMachine } from './apiKeyMiddleware.js';
 import { writeAuditLog } from '../utils/auditWriter.js';
 
-const TOKEN_SECRET = process.env.TOKEN_SECRET || process.env.JWT_SECRET;
 
 export const verifyEphemeralToken = async (req, res, next) => {
   const authHeader = req.headers.authorization;
@@ -16,7 +17,8 @@ export const verifyEphemeralToken = async (req, res, next) => {
 
   try {
     // 1. Verify JWT signature + expiry
-    const decoded = jwt.verify(token, TOKEN_SECRET, {
+    const decoded = jwt.verify(token, getTokenSecret(), {
+      algorithms: ['HS256'],
       issuer: 'akira-gateway',
       audience: 'akira-data-plane'
     });
@@ -40,7 +42,7 @@ export const verifyEphemeralToken = async (req, res, next) => {
     }
 
     // 3. Verify Parent Key Status (Quarantine Check)
-    const parentKey = await APIKey.findById(tokenRecord.parentKey || decoded.sub);
+    const parentKey = await APIKey.findById(tokenRecord.parentKey);
     if (parentKey && parentKey.status === 'QUARANTINED') {
       // Auto-revoke this token immediately
       tokenRecord.revoked = true;
@@ -62,23 +64,29 @@ export const verifyEphemeralToken = async (req, res, next) => {
       });
     }
 
-    // 4. Attach machine identity to request
-    req.machine = {
-      id: decoded.sub,
-      owner: decoded.owner,
-      scopes: decoded.scopes,
-      jti: decoded.jti,
-      tokenType: 'ephemeral',
-      name: parentKey?.name || 'Machine-SVID',
-      riskScore: parentKey?.riskScore || 0
-    };
+    // Deleting, suspending or outliving the root key ends its tokens too
+    if (!parentKey || !parentKey.isActive || new Date() > new Date(parentKey.expiresAt)) {
+      return res.status(401).json({ error: 'The root credential for this token is no longer valid.' });
+    }
 
-    next();
+    // 4. Score it like any other request. A new address since issue is what a copied token looks like.
+    const issuedTo = tokenRecord.attestation?.clientIP;
+    const injectedSignals = issuedTo && issuedTo !== req.ip
+      ? [{ signal: 'TOKEN_REPLAY', weight: 25, details: { issuedTo, presentedFrom: req.ip } }]
+      : [];
+    const admitted = await admitMachine(req, res, {
+      keyRecord: parentKey, scopes: tokenRecord.scopes, injectedSignals, token: tokenRecord
+    });
+    if (admitted) next();
   } catch (error) {
     if (error.name === 'TokenExpiredError') {
       return res.status(401).json({ error: 'Ephemeral token expired. Re-issue from your root credential.' });
     }
-    return res.status(401).json({ error: 'Token validation failed.' });
+    if (error.name === 'JsonWebTokenError' || error.name === 'NotBeforeError') {
+      return res.status(401).json({ error: 'Token validation failed.' });
+    }
+    console.error('Token middleware error:', error);
+    return res.status(500).json({ error: 'Gateway Security Pipeline Error' });
   }
 };
 

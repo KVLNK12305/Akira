@@ -117,8 +117,8 @@ export const investigateNHI = async (keyId, { timeWindowHours = 24 } = {}) => {
   const now = new Date();
   const windowStart = new Date(now.getTime() - (timeWindowHours || 24) * 60 * 60 * 1000);
 
-  const [key, profile, recentEvents, activeTokensCount, compromisedCheck] = await Promise.all([
-    APIKey.findById(keyId).select('name status scopes riskScore simulationEligible quarantinedAt quarantineReason expiresAt createdAt'),
+  const [key, profile, recentEvents, activeTokensCount] = await Promise.all([
+    APIKey.findById(keyId).select('name status scopes riskScore simulationEligible quarantinedAt quarantineReason expiresAt createdAt keyFingerprint'),
     NHIProfile.findOne({ apiKey: keyId }).lean(),
     RiskEvent.find({ apiKey: keyId, timestamp: { $gte: windowStart } })
       .sort({ timestamp: -1 })
@@ -128,11 +128,11 @@ export const investigateNHI = async (keyId, { timeWindowHours = 24 } = {}) => {
       parentKey: keyId,
       revoked: false,
       expiresAt: { $gt: now }
-    }),
-    CompromisedCredential.findOne({ keyFingerprint: keyId })
+    })
   ]);
 
   if (!key) return null;
+  const compromisedCheck = await CompromisedCredential.findOne({ keyFingerprint: key.keyFingerprint });
 
   return {
     investigationTimestamp: now.toISOString(),
@@ -213,6 +213,7 @@ export const executeSimulationAttack = async ({ keyId, attackScenario, actor }) 
   let simulatedUserAgent = 'Automated-BotNet-Client/3.1 (ExploitKit)';
   let simulatedHeaders = { 'x-device-signature': 'malicious-hacker-rig-01' };
   let simulatedBody = { amount: 85000, count: 120 };
+  let injectedSignals = [];
 
   if (attackScenario === 'IMPOSSIBLE_TRAVEL') {
     simulatedIP = '203.0.113.88'; // Tokyo IP (10,800 km away from NYC baseline)
@@ -220,17 +221,12 @@ export const executeSimulationAttack = async ({ keyId, attackScenario, actor }) 
     simulatedPath = '/api/v1/payment/charge';
     simulatedUserAgent = 'Tokyo-Shadow-Proxy/2.4';
   } else if (attackScenario === 'COMPROMISED_KEY_BREACH') {
-    await CompromisedCredential.findOneAndUpdate(
-      { keyFingerprint: keyRecord.keyFingerprint },
-      {
-        keyFingerprint: keyRecord.keyFingerprint,
-        source: 'DarkWeb-Breach-Feed-v4',
-        reason: 'Credential found in leaked payment processor repository',
-        severity: 'CRITICAL',
-        reportedAt: new Date()
-      },
-      { upsert: true }
-    );
+    // Scored as if it were on the breach list, without putting a real key there
+    injectedSignals = [{
+      signal: 'COMPROMISED_CREDENTIAL',
+      weight: 50,
+      details: { reason: 'Drill: credential found in a leaked repository', reportedAt: new Date() }
+    }];
     simulatedIP = '185.220.101.45'; // Tor exit node
     simulatedScopes = ['payment:settle'];
     simulatedPath = '/api/v1/payment/settle';
@@ -251,6 +247,7 @@ export const executeSimulationAttack = async ({ keyId, attackScenario, actor }) 
     requestPath: simulatedPath,
     requestMethod: 'POST',
     requestedScopes: simulatedScopes,
+    injectedSignals,
     attestStatus: 'NO_MATCH'
   });
 

@@ -1,6 +1,7 @@
 import RiskEvent from '../models/RiskEvent.js';
 import APIKey from '../models/APIKey.js';
 import NHIProfile from '../models/NHIProfile.js';
+import { quarantineKey } from '../services/containmentService.js';
 import { TOOL_RISK_CLASSES } from './policies/tool-policy.js';
 
 // Tier Rate Limits (allowed requests per 60-second window)
@@ -104,14 +105,13 @@ export const reportMcpAbuseSignal = async ({
     const containmentActions = [];
     if (action === 'CONTAINED') {
       containmentActions.push('KEY_QUARANTINED', 'TOKEN_REVOKED', 'ADMIN_ALERTED');
-      keyRecord.status = 'QUARANTINED';
-      keyRecord.isActive = false;
-      keyRecord.quarantinedAt = new Date();
-      keyRecord.quarantineReason = `Automated MCP Abuse Containment: Repeated probe signals (${signalName})`;
     }
 
     keyRecord.riskScore = newRiskScore;
     await keyRecord.save();
+    if (action === 'CONTAINED') {
+      await quarantineKey(callerId, `Automated MCP Abuse Containment: Repeated probe signals (${signalName})`);
+    }
 
     // Reflect directly on current in-memory caller identity
     caller.riskScore = newRiskScore;

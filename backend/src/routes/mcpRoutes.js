@@ -1,8 +1,8 @@
 import express from 'express';
-import crypto from 'crypto';
 import { dispatchMcpRequest } from '../mcp/server.js';
 import { TOOL_DEFINITIONS } from '../mcp/policies/tool-policy.js';
-import { getOrCreateSession } from '../mcp/session.js';
+import { verifyToken } from '../middleware/authMiddleware.js';
+import { createSession, terminateSession } from '../mcp/session.js';
 import { checkAuditChainIntegrity } from '../mcp/audit.js';
 
 const router = express.Router();
@@ -47,9 +47,13 @@ router.post('/', async (req, res) => {
  * @desc    Server-Sent Events (SSE) stream for MCP desktop & IDE clients
  * @route   GET /api/v1/mcp/sse
  */
-router.get('/sse', (req, res) => {
-  const sessionId = crypto.randomUUID();
-  getOrCreateSession(sessionId);
+router.get('/sse', async (req, res) => {
+  let sessionId;
+  try {
+    ({ sessionId } = await createSession(req.headers.authorization));
+  } catch {
+    return res.status(401).json({ error: 'A short-lived machine token is required.' });
+  }
 
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');
@@ -68,6 +72,7 @@ router.get('/sse', (req, res) => {
 
   req.on('close', () => {
     clearInterval(heartbeat);
+    terminateSession(sessionId);
   });
 });
 
@@ -86,7 +91,7 @@ router.get('/tools', (req, res) => {
  * @desc    Scheduled / Manual Audit Chain Integrity Check (§14)
  * @route   GET /api/v1/mcp/audit/verify-chain
  */
-router.get('/audit/verify-chain', async (req, res) => {
+router.get('/audit/verify-chain', verifyToken, async (req, res) => {
   const result = await checkAuditChainIntegrity();
   res.json(result);
 });
